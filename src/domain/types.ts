@@ -1,0 +1,305 @@
+import type { PlatformRole, UserRole } from './roles';
+
+export type AccountStatus = 'ACTIVE' | 'SUSPENDED' | 'DELETION_REQUESTED';
+
+export type VerificationStatus = 'PENDING' | 'VERIFIED' | 'REJECTED' | 'SUSPENDED';
+
+export type VerificationLevel = 'RECORDED' | 'ATTESTED' | 'INDEPENDENTLY_VERIFIED';
+
+export type MeasurementSystem = 'METRIC' | 'IMPERIAL';
+
+export type ResourceCondition =
+  | 'WORKING'
+  | 'MINOR_FAULT'
+  | 'MAJOR_FAULT'
+  | 'NON_FUNCTIONAL'
+  | 'PARTS_ONLY'
+  | 'HAZARDOUS_DAMAGED';
+
+export type RecoveryPreference =
+  | 'REUSE'
+  | 'REPAIR'
+  | 'REFURBISH'
+  | 'RECYCLE'
+  | 'SELL'
+  | 'DONATE'
+  | 'ASSESS_FIRST';
+
+export type ResourceLifecycleStatus =
+  | 'REGISTERED'
+  | 'ASSESSED'
+  | 'LISTED'
+  | 'MATCHED'
+  | 'COLLECTED'
+  | 'IN_PROCESSING'
+  | 'RECOVERED'
+  | 'SUSPENDED'
+  | 'CANCELLED'
+  | 'DISPUTED'
+  | 'UNRECOVERABLE';
+
+export type AssessmentRecommendation =
+  | 'REUSE_CANDIDATE'
+  | 'REPAIR_CANDIDATE'
+  | 'REFURBISHMENT_CANDIDATE'
+  | 'RECYCLING_CANDIDATE'
+  | 'SPECIALIST_REVIEW_REQUIRED';
+
+export type ListingType = 'PRODUCT' | 'RESOURCE' | 'RECOVERY_SERVICE';
+
+export type MarketplaceTransactionStatus =
+  | 'DRAFT'
+  | 'PUBLISHED'
+  | 'RESERVED'
+  | 'IN_NEGOTIATION'
+  | 'AGREED'
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'EXPIRED'
+  | 'DISPUTED';
+
+export type RecoveryOutcomeType = 'REUSED' | 'REPAIRED' | 'REFURBISHED' | 'RECYCLED';
+
+export type OrganisationType =
+  | 'SME'
+  | 'CORPORATION'
+  | 'UNIVERSITY'
+  | 'GOVERNMENT'
+  | 'NGO'
+  | 'REPAIR_WORKSHOP'
+  | 'REFURBISHER'
+  | 'RECYCLER';
+
+export interface UserProfile {
+  uid: string;
+  displayName: string;
+  email: string;
+  countryCode: string;
+  locale: string;
+  platformRole: PlatformRole;
+  status: AccountStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Organisation {
+  id: string;
+  name: string;
+  legalName: string;
+  organisationType: OrganisationType;
+  countryCode: string;
+  currencyCode: string;
+  address: string;
+  verificationStatus: VerificationStatus;
+  createdByUid: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OrganisationMember {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  membershipStatus: 'ACTIVE' | 'INVITED' | 'SUSPENDED' | 'REMOVED';
+  joinedAt: string;
+  invitedBy: string;
+}
+
+export interface EvidenceReference {
+  label: string;
+  referenceType: 'PHOTO_METADATA' | 'DOCUMENT_REF' | 'EXTERNAL_LINK';
+  uriOrRef: string;
+  capturedAt: string;
+}
+
+export interface ResourceRecord {
+  id: string;
+  ownerUid: string;
+  organisationId: string | null;
+  categoryId: string;
+  title: string;
+  description: string;
+  manufacturer: string | null;
+  model: string | null;
+  condition: ResourceCondition;
+  approximateAgeYears: number | null;
+  quantity: number;
+  estimatedWeightGrams: number | null;
+  measuredWeightGrams: number | null;
+  countryCode: string;
+  region: string;
+  city: string;
+  recoveryPreference: RecoveryPreference;
+  ownershipDeclared: boolean;
+  evidenceReferences: EvidenceReference[];
+  contactPreferences: {
+    allowInAppMessages: boolean;
+    preferredWindow?: string;
+  };
+  consentAcceptedAt: string;
+  lifecycleStatus: ResourceLifecycleStatus;
+  visibility: 'PRIVATE_ORG' | 'PUBLIC_MARKETPLACE';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DigitalRebirthPassport {
+  id: string;
+  resourceId: string;
+  ownerUid: string;
+  organisationId: string | null;
+  passportNumber: string;
+  resourceTitle: string;
+  categoryId: string;
+  manufacturer: string | null;
+  model: string | null;
+  condition: ResourceCondition;
+  currentStatus: ResourceLifecycleStatus;
+  currentCustodianId: string;
+  recoveryPartnerId: string | null;
+  verificationLevel: VerificationLevel;
+  finalOutcome: RecoveryOutcomeType | null;
+  publicVisibility: 'PUBLIC' | 'PRIVATE';
+  latestEventHash: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CustodyEvent {
+  id: string;
+  passportId: string;
+  eventType:
+    | 'REGISTERED'
+    | 'ASSESSED'
+    | 'LISTED'
+    | 'MATCHED'
+    | 'COLLECTED'
+    | 'IN_PROCESSING'
+    | 'RECOVERED'
+    | 'DISPUTED'
+    | 'VERIFICATION_UPDATED'
+    | 'CUSTODY_TRANSFERRED';
+  previousCustodianId: string;
+  newCustodianId: string;
+  actorUid: string;
+  organisationId: string | null;
+  timestamp: string;
+  location: string;
+  evidenceReference: string | null;
+  notes: string;
+  verificationLevel: VerificationLevel;
+  previousEventHash: string;
+  eventHash: string;
+  schemaVersion: string;
+}
+
+export interface ResourceAssessment {
+  id: string;
+  resourceId: string;
+  organisationId: string | null;
+  assessorUid: string;
+  assessmentMethod: 'DETERMINISTIC_RULES';
+  rulesVersion: string;
+  recommendation: AssessmentRecommendation;
+  confidenceScore: number;
+  reasoning: string[];
+  missingInformation: string[];
+  safetyWarnings: string[];
+  evidenceCompleteness: number;
+  humanReviewRequired: boolean;
+  createdAt: string;
+}
+
+export interface MarketplaceListing {
+  id: string;
+  resourceId: string | null;
+  passportId: string | null;
+  sellerUid: string;
+  organisationId: string | null;
+  listingType: ListingType;
+  categoryId: string;
+  title: string;
+  description: string;
+  condition: ResourceCondition;
+  askingPriceMinor: number;
+  currencyCode: string;
+  countryCode: string;
+  region: string;
+  status: MarketplaceTransactionStatus;
+  publishedAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MarketplaceTransaction {
+  id: string;
+  listingId: string;
+  resourceId: string | null;
+  buyerUid: string;
+  sellerUid: string;
+  organisationId: string | null;
+  transactionStatus: MarketplaceTransactionStatus;
+  agreedAmountMinor: number;
+  currencyCode: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+}
+
+export interface RecoveryPartnerProfile {
+  id: string;
+  organisationId: string;
+  organisationName: string;
+  partnerType: 'RECOVERY_PARTNER' | 'REPAIR_TECHNICIAN' | 'REFURBISHER';
+  capabilities: string[];
+  handlesHazardous: boolean;
+  serviceRegions: string[];
+  countryCode: string;
+  verificationStatus: VerificationStatus;
+  verificationExpiresAt: string | null;
+  permitReference: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ImpactRecord {
+  id: string;
+  resourceId: string;
+  passportId: string;
+  actorUid: string;
+  organisationId: string | null;
+  outcomeType: RecoveryOutcomeType;
+  estimatedWeightGrams: number | null;
+  measuredWeightGrams: number | null;
+  verifiedWeightGrams: number | null;
+  economicValueMinor: number;
+  currencyCode: string;
+  evidenceReference: string | null;
+  methodologyVersion: string;
+  verificationLevel: VerificationLevel;
+  createdAt: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorUid: string;
+  organisationId: string | null;
+  action: string;
+  targetCollection: string;
+  targetId: string;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface CountryConfiguration {
+  countryCode: string;
+  name: string;
+  currencyCode: string;
+  locale: string;
+  timeZone: string;
+  measurementSystem: MeasurementSystem;
+  regulatoryProfile: string;
+}

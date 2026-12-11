@@ -7,7 +7,7 @@ Built by **Byzantine Nexus NG** — a circular-economy technology platform desig
 - **Primary SDG:** SDG 12 — Responsible Consumption and Production
 - **Supporting SDGs:** SDG 9, SDG 11, and SDG 13
 - **Target Hosting:** Firebase Spark Plan (`web.app`)
-- **Current Stage:** Phase 2 — Product Requirements and Specification Complete (Phase 1 primary field interviews remain pending human execution)
+- **Current Stage:** Phase 3 — System Architecture & Technical Foundation Complete (v0.1.0; Phase 1 primary interviews remain pending human execution)
 
 ---
 
@@ -62,6 +62,17 @@ rebirth-os/
 | RBAC Permission Matrix (10 Roles) | [docs/product/RBAC_PERMISSION_MATRIX.md](./docs/product/RBAC_PERMISSION_MATRIX.md) | Complete |
 | Route Map & Workflow Specification | [docs/product/ROUTE_AND_WORKFLOW_SPEC.md](./docs/product/ROUTE_AND_WORKFLOW_SPEC.md) | Complete |
 | Resource, Assessment & DRP Specification | [docs/product/RESOURCE_AND_PASSPORT_SPEC.md](./docs/product/RESOURCE_AND_PASSPORT_SPEC.md) | Complete |
+
+## Phase 3 Deliverables
+
+| Deliverable | Location | Status |
+| :--- | :--- | :--- |
+| System Architecture | [SYSTEM_ARCHITECTURE.md](./SYSTEM_ARCHITECTURE.md) | Complete |
+| Cloud Firestore Database Schema | [DATABASE_SCHEMA.md](./DATABASE_SCHEMA.md) | Complete |
+| Security Model & Firestore Rules | [SECURITY_MODEL.md](./SECURITY_MODEL.md), [firebase/firestore.rules](./firebase/firestore.rules) | Complete |
+| Testing Strategy & Unit Tests | [TESTING_STRATEGY.md](./TESTING_STRATEGY.md), `tests/unit/` | Complete |
+| Firebase Spark Deployment Guide | [FIREBASE_DEPLOYMENT.md](./FIREBASE_DEPLOYMENT.md), [firebase.json](./firebase.json) | Complete |
+| Modular Monolith Core (`domain`, `validation`, `config`, `infrastructure`) | `src/` | Complete |
 
 ---
 

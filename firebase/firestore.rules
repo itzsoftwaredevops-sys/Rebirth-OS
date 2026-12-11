@@ -1,0 +1,361 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // --- Helper Functions ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc(uid) {
+      return get(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function isActiveUser() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && userDoc(request.auth.uid).data.status == 'ACTIVE';
+    }
+
+    function isSuperAdmin() {
+      return isActiveUser()
+        && userDoc(request.auth.uid).data.platformRole == 'SUPER_ADMIN';
+    }
+
+    function isPlatformAdmin() {
+      return isActiveUser()
+        && userDoc(request.auth.uid).data.platformRole in ['SUPER_ADMIN', 'PLATFORM_ADMIN'];
+    }
+
+    function memberPath(orgId, uid) {
+      return /databases/$(database)/documents/organisations/$(orgId)/members/$(uid);
+    }
+
+    function isOrgMember(orgId) {
+      return isActiveUser()
+        && orgId != null
+        && exists(memberPath(orgId, request.auth.uid))
+        && get(memberPath(orgId, request.auth.uid)).data.membershipStatus == 'ACTIVE';
+    }
+
+    function orgMemberRole(orgId) {
+      return get(memberPath(orgId, request.auth.uid)).data.role;
+    }
+
+    function isOrgAdmin(orgId) {
+      return isOrgMember(orgId)
+        && orgMemberRole(orgId) in ['ORGANIZATION_ADMIN', 'BUSINESS_OWNER'];
+    }
+
+    function canWriteOrgData(orgId) {
+      return isOrgMember(orgId)
+        && orgMemberRole(orgId) != 'AUDITOR';
+    }
+
+    function isOwnerOrOrgMember(ownerUid, orgId) {
+      return isActiveUser() && (
+        request.auth.uid == ownerUid
+        || (orgId != null && isOrgMember(orgId))
+        || isPlatformAdmin()
+      );
+    }
+
+    function canWriteOwnerOrOrg(ownerUid, orgId) {
+      return isActiveUser() && (
+        request.auth.uid == ownerUid
+        || (orgId != null && canWriteOrgData(orgId))
+        || isPlatformAdmin()
+      );
+    }
+
+    // --- Users ---
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isPlatformAdmin());
+
+      // Self-registration cannot assign privileged roles or non-ACTIVE status
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.platformRole == 'USER'
+        && request.resource.data.status == 'ACTIVE';
+
+      // Users can update non-privileged profile fields only; admins can moderate status
+      allow update: if isPlatformAdmin()
+        || (
+          isActiveUser()
+          && request.auth.uid == uid
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.platformRole == resource.data.platformRole
+          && (
+            request.resource.data.status == resource.data.status
+            || request.resource.data.status == 'DELETION_REQUESTED'
+          )
+        );
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // --- Organisations & Memberships ---
+    match /organisations/{orgId} {
+      allow read: if isOrgMember(orgId) || isPlatformAdmin();
+
+      allow create: if isActiveUser()
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.verificationStatus == 'PENDING';
+
+      allow update: if isPlatformAdmin()
+        || (
+          isOrgAdmin(orgId)
+          && request.resource.data.verificationStatus == resource.data.verificationStatus
+          && request.resource.data.createdByUid == resource.data.createdByUid
+        );
+
+      allow delete: if isSuperAdmin();
+
+      match /members/{memberUid} {
+        allow read: if isOrgMember(orgId) || (isSignedIn() && request.auth.uid == memberUid) || isPlatformAdmin();
+
+        // Creator can bootstrap their own ORGANIZATION_ADMIN membership; org admins manage members
+        allow create: if isPlatformAdmin()
+          || isOrgAdmin(orgId)
+          || (
+            isActiveUser()
+            && request.auth.uid == memberUid
+            && get(/databases/$(database)/documents/organisations/$(orgId)).data.createdByUid == request.auth.uid
+            && request.resource.data.role == 'ORGANIZATION_ADMIN'
+            && request.resource.data.membershipStatus == 'ACTIVE'
+          );
+
+        allow update: if isPlatformAdmin()
+          || (
+            isOrgAdmin(orgId)
+            && !(request.resource.data.role in ['SUPER_ADMIN', 'PLATFORM_ADMIN'])
+          );
+
+        allow delete: if isPlatformAdmin() || isOrgAdmin(orgId);
+      }
+    }
+
+    // --- Resources ---
+    match /resources/{resourceId} {
+      allow read: if isOwnerOrOrgMember(resource.data.ownerUid, resource.data.organisationId);
+
+      allow create: if isActiveUser()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownershipDeclared == true
+        && (
+          request.resource.data.organisationId == null
+          || canWriteOrgData(request.resource.data.organisationId)
+        );
+
+      allow update: if canWriteOwnerOrOrg(resource.data.ownerUid, resource.data.organisationId);
+      allow delete: if isPlatformAdmin();
+    }
+
+    // --- Assessments ---
+    match /assessments/{assessmentId} {
+      allow read: if isOwnerOrOrgMember(resource.data.assessorUid, resource.data.organisationId);
+      allow create: if isActiveUser()
+        && request.resource.data.assessorUid == request.auth.uid
+        && (
+          request.resource.data.organisationId == null
+          || canWriteOrgData(request.resource.data.organisationId)
+        );
+      allow update, delete: if isPlatformAdmin();
+    }
+
+    // --- Digital Rebirth Passports & Append-Only Custody Events ---
+    match /passports/{passportId} {
+      // Public QR passport view allowed ONLY when publicVisibility == 'PUBLIC'
+      allow read: if resource.data.publicVisibility == 'PUBLIC'
+        || isOwnerOrOrgMember(resource.data.ownerUid, resource.data.organisationId);
+
+      allow create: if isActiveUser()
+        && request.resource.data.verificationLevel == 'RECORDED'
+        && (
+          request.resource.data.organisationId == null
+          || canWriteOrgData(request.resource.data.organisationId)
+        );
+
+      allow update: if isPlatformAdmin()
+        || (
+          canWriteOwnerOrOrg(resource.data.ownerUid, resource.data.organisationId)
+          && request.resource.data.verificationLevel != 'INDEPENDENTLY_VERIFIED'
+        );
+
+      allow delete: if isSuperAdmin();
+
+      match /events/{eventId} {
+        allow read: if get(/databases/$(database)/documents/passports/$(passportId)).data.publicVisibility == 'PUBLIC'
+          || isOwnerOrOrgMember(
+            get(/databases/$(database)/documents/passports/$(passportId)).data.ownerUid,
+            get(/databases/$(database)/documents/passports/$(passportId)).data.organisationId
+          );
+
+        // Append-only for ordinary users; cannot self-assign INDEPENDENTLY_VERIFIED
+        allow create: if isActiveUser()
+          && request.resource.data.actorUid == request.auth.uid
+          && (
+            isPlatformAdmin()
+            || (
+              request.resource.data.verificationLevel in ['RECORDED', 'ATTESTED']
+              && canWriteOwnerOrOrg(
+                get(/databases/$(database)/documents/passports/$(passportId)).data.ownerUid,
+                get(/databases/$(database)/documents/passports/$(passportId)).data.organisationId
+              )
+            )
+          );
+
+        allow update, delete: if false;
+      }
+    }
+
+    // --- Circular Marketplace Listings ---
+    match /listings/{listingId} {
+      allow read: if resource.data.status == 'PUBLISHED'
+        || isOwnerOrOrgMember(resource.data.sellerUid, resource.data.organisationId);
+
+      allow create: if isActiveUser()
+        && request.resource.data.sellerUid == request.auth.uid
+        && (
+          request.resource.data.organisationId == null
+          || canWriteOrgData(request.resource.data.organisationId)
+        );
+
+      allow update: if canWriteOwnerOrOrg(resource.data.sellerUid, resource.data.organisationId);
+      allow delete: if isPlatformAdmin();
+    }
+
+    // --- Marketplace Transactions ---
+    match /transactions/{transactionId} {
+      allow read: if isActiveUser() && (
+        request.auth.uid == resource.data.buyerUid
+        || request.auth.uid == resource.data.sellerUid
+        || (resource.data.organisationId != null && isOrgMember(resource.data.organisationId))
+        || isPlatformAdmin()
+      );
+
+      allow create: if isActiveUser()
+        && request.resource.data.buyerUid == request.auth.uid;
+
+      allow update: if isActiveUser() && (
+        request.auth.uid == resource.data.buyerUid
+        || request.auth.uid == resource.data.sellerUid
+        || (resource.data.organisationId != null && canWriteOrgData(resource.data.organisationId))
+        || isPlatformAdmin()
+      );
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // --- Recovery Partners ---
+    match /partners/{partnerId} {
+      allow read: if resource.data.verificationStatus == 'VERIFIED'
+        || (resource.data.organisationId != null && isOrgMember(resource.data.organisationId))
+        || isPlatformAdmin();
+
+      allow create: if isActiveUser()
+        && request.resource.data.verificationStatus == 'PENDING'
+        && request.resource.data.organisationId != null
+        && isOrgAdmin(request.resource.data.organisationId);
+
+      allow update: if isPlatformAdmin()
+        || (
+          isOrgAdmin(resource.data.organisationId)
+          && request.resource.data.verificationStatus == resource.data.verificationStatus
+          && request.resource.data.verificationExpiresAt == resource.data.verificationExpiresAt
+        );
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // --- Impact Records ---
+    match /impactRecords/{recordId} {
+      allow read: if resource.data.verificationLevel == 'INDEPENDENTLY_VERIFIED'
+        || isOwnerOrOrgMember(resource.data.actorUid, resource.data.organisationId);
+
+      allow create: if isActiveUser()
+        && (isPlatformAdmin() || request.resource.data.verificationLevel != 'INDEPENDENTLY_VERIFIED')
+        && (
+          request.resource.data.organisationId == null
+          || canWriteOrgData(request.resource.data.organisationId)
+        );
+
+      allow update: if isPlatformAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
+    // --- Supporting Collections ---
+    match /notifications/{notificationId} {
+      allow read, update: if isActiveUser() && request.auth.uid == resource.data.recipientUid;
+      allow create: if isActiveUser();
+      allow delete: if isPlatformAdmin() || (isActiveUser() && request.auth.uid == resource.data.recipientUid);
+    }
+
+    match /invitations/{invitationId} {
+      allow read: if isActiveUser() && (
+        request.auth.token.email == resource.data.inviteeEmail
+        || isOrgAdmin(resource.data.organisationId)
+        || isPlatformAdmin()
+      );
+      allow create: if isOrgAdmin(request.resource.data.organisationId) || isPlatformAdmin();
+      allow update: if isActiveUser() && (
+        request.auth.token.email == resource.data.inviteeEmail
+        || isOrgAdmin(resource.data.organisationId)
+        || isPlatformAdmin()
+      );
+      allow delete: if isOrgAdmin(resource.data.organisationId) || isPlatformAdmin();
+    }
+
+    match /disputes/{disputeId} {
+      allow read: if isActiveUser() && (
+        request.auth.uid == resource.data.reporterUid
+        || (resource.data.organisationId != null && isOrgMember(resource.data.organisationId))
+        || isPlatformAdmin()
+      );
+      allow create: if isActiveUser() && request.resource.data.reporterUid == request.auth.uid;
+      allow update: if isPlatformAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
+    match /supportTickets/{ticketId} {
+      allow create: if true;
+      allow read, update: if isPlatformAdmin()
+        || (isActiveUser() && resource.data.userUid == request.auth.uid);
+      allow delete: if isSuperAdmin();
+    }
+
+    // Append-only Audit Logs — immutable for everyone
+    match /auditLogs/{logId} {
+      allow read: if isPlatformAdmin()
+        || (isActiveUser() && resource.data.actorUid == request.auth.uid)
+        || (resource.data.organisationId != null && isOrgMember(resource.data.organisationId));
+
+      allow create: if isActiveUser() && request.resource.data.actorUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // Reference & Platform Configuration Collections
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow write: if isPlatformAdmin();
+    }
+
+    match /countryConfigurations/{countryCode} {
+      allow read: if true;
+      allow write: if isPlatformAdmin();
+    }
+
+    match /platformConfigurations/{configId} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+
+    match /subscriptionRecords/{recordId} {
+      allow read: if isPlatformAdmin()
+        || (resource.data.organisationId != null && isOrgAdmin(resource.data.organisationId));
+      allow write: if isPlatformAdmin();
+    }
+  }
+}

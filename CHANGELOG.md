@@ -4,6 +4,13 @@ All notable changes to REBIRTH OS are documented in this file using [Semantic Ve
 
 ## [Unreleased]
 
+### Phase 3 — System Architecture & Technical Foundation (v0.1.0)
+
+- Added `SYSTEM_ARCHITECTURE.md`, `DATABASE_SCHEMA.md`, `SECURITY_MODEL.md`, `TESTING_STRATEGY.md`, and `FIREBASE_DEPLOYMENT.md`.
+- Configured Firebase Spark Hosting, Emulator Suite, multi-tenant Firestore Security Rules (`firebase/firestore.rules`), and composite indexes (`firebase/firestore.indexes.json`).
+- Initialized React 19 + TypeScript (strict) + Vite + Tailwind CSS v4 + TanStack Query + React Router + Zod + Vitest modular monolith foundation.
+- Implemented core domain modules (`roles`, `types`, `lifecycle`, `currency`, `passport` SHA-256 chaining), centralised Zod validation schemas, international country/EEE category configs, Firebase client adapter, and unit test suite.
+
 ### Phase 2 — Product Requirements and Specification
 
 - Added `PRODUCT_REQUIREMENTS.md` covering all 10 user roles, 13 public surfaces, 15 authenticated modules, 10 admin modules, resource registration requirements, and NFRs.
