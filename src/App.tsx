@@ -6,6 +6,7 @@ import { OrganisationPage } from '@/features/app/OrganisationPage';
 import { ModulePlaceholderPage, OverviewPage } from '@/features/app/OverviewPage';
 import { SettingsPage } from '@/features/app/SettingsPage';
 import { UserManagementPage } from '@/features/app/UserManagementPage';
+import { AssessmentPage } from '@/features/assessments/AssessmentPage';
 import { AuthProvider } from '@/features/auth/AuthContext';
 import {
   ForgotPasswordPage,
@@ -14,6 +15,9 @@ import {
   VerifyEmailPage,
 } from '@/features/auth/AuthPages';
 import { AdminGuard, AuthGuard } from '@/features/auth/RouteGuards';
+import { MarketplacePage } from '@/features/marketplace/MarketplacePage';
+import { TransactionsPage } from '@/features/marketplace/TransactionsPage';
+import { PartnersPage } from '@/features/partners/PartnersPage';
 import { PassportDetailPage } from '@/features/passports/PassportDetailPage';
 import { PassportsListPage } from '@/features/passports/PassportsListPage';
 import { PublicPassportPage } from '@/features/passports/PublicPassportPage';
@@ -89,55 +93,13 @@ export function App() {
             <Route path="/app/passports/:passportId" element={<AuthGuard><PassportDetailPage /></AuthGuard>} />
             <Route path="/app/recovery" element={<AuthGuard><RecoveryTrackingPage /></AuthGuard>} />
 
-            {/* Phase 6–7 Modules */}
-            <Route
-              path="/app/assessments"
-              element={
-                <AuthGuard>
-                  <ModulePlaceholderPage
-                    title="Resource Assessment"
-                    phase="Phase 6"
-                    description="Deterministic explainable assessment engine with safety warnings and human-review escalation."
-                  />
-                </AuthGuard>
-              }
-            />
-            <Route
-              path="/app/marketplace"
-              element={
-                <AuthGuard>
-                  <ModulePlaceholderPage
-                    title="Circular Marketplace"
-                    phase="Phase 6"
-                    description="Create listings, manage seller offers, and submit structured buyer enquiries."
-                  />
-                </AuthGuard>
-              }
-            />
-            <Route
-              path="/app/transactions"
-              element={
-                <AuthGuard>
-                  <ModulePlaceholderPage
-                    title="Orders & Transactions"
-                    phase="Phase 6"
-                    description="Track marketplace transactions from DRAFT through COMPLETED without collecting online card details during pilot."
-                  />
-                </AuthGuard>
-              }
-            />
-            <Route
-              path="/app/partners"
-              element={
-                <AuthGuard>
-                  <ModulePlaceholderPage
-                    title="Recovery Partners"
-                    phase="Phase 6"
-                    description="Verified partner directory and transparent capability/proximity matching scores."
-                  />
-                </AuthGuard>
-              }
-            />
+            {/* Phase 6 — Assessment, Marketplace, Transactions & Partners */}
+            <Route path="/app/assessments" element={<AuthGuard><AssessmentPage /></AuthGuard>} />
+            <Route path="/app/marketplace" element={<AuthGuard><MarketplacePage /></AuthGuard>} />
+            <Route path="/app/transactions" element={<AuthGuard><TransactionsPage /></AuthGuard>} />
+            <Route path="/app/partners" element={<AuthGuard><PartnersPage /></AuthGuard>} />
+
+            {/* Phase 7 — Impact Analytics */}
             <Route
               path="/app/impact"
               element={

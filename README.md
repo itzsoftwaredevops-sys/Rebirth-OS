@@ -7,7 +7,7 @@ Built by **Byzantine Nexus NG** — a circular-economy technology platform desig
 - **Primary SDG:** SDG 12 — Responsible Consumption and Production
 - **Supporting SDGs:** SDG 9, SDG 11, and SDG 13
 - **Target Hosting:** Firebase Spark Plan (`web.app`)
-- **Current Stage:** Phase 5 — Resource Management, Digital Rebirth Passport & Chain of Custody Complete (v0.3.0-alpha; Phase 1 primary interviews remain pending human execution)
+- **Current Stage:** Phase 6 — AI Assessment, Circular Marketplace & Partner Matching Complete (v0.4.0-alpha; Phase 1 primary interviews remain pending human execution)
 
 ---
 

@@ -4,6 +4,13 @@ All notable changes to REBIRTH OS are documented in this file using [Semantic Ve
 
 ## [Unreleased]
 
+### Phase 6 — AI Assessment, Circular Marketplace & Partner Matching (v0.4.0)
+
+- Implemented deterministic explainable resource assessment engine (`src/domain/assessment.ts`, `assessmentService.ts`, `/app/assessments`) with mandatory hazardous screening gating (`SPECIALIST_REVIEW_REQUIRED`, `humanReviewRequired: true`).
+- Implemented transparent partner matching engine (`src/domain/matching.ts`, `partnerService.ts`, `/app/partners`) with hard safety exclusion of unverified or non-hazardous partners from hazardous WEEE.
+- Implemented Circular Marketplace & Orders/Transactions (`marketplaceService.ts`, `/app/marketplace`, `/app/transactions`) with ISO currency minor-unit pricing, validated transaction state transitions, dispute reporting, and Pilot Mode zero-card-payment guardrails.
+- Added unit tests for assessment rules and partner matching/hazardous gating.
+
 ### Phase 5 — Digital Rebirth Passport and Chain of Custody (v0.3.0)
 
 - Implemented `resourceService.ts` (EEE resource intake, org/user-scoped listing, validated lifecycle state-machine transitions) and `passportService.ts` (`REB-COUNTRY-YEAR-UNIQUEID` issuance, append-only SHA-256 hash-chained custody events, public PII-redacted projection).
