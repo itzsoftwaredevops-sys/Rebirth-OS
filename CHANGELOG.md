@@ -4,6 +4,14 @@ All notable changes to REBIRTH OS are documented in this file using [Semantic Ve
 
 ## [Unreleased]
 
+### Phase 8 — Security, Quality Assurance, Admin Console & Deployment Readiness (v0.9.0-rc)
+
+- Implemented live Platform Administration Console (`src/services/adminService.ts`, `src/features/admin/AdminPages.tsx`) for User Suspension, Organisation Verification, Recovery Partner Verification (1-year expiry), Passport Independent Verification, Marketplace Moderation, and Global Audit History.
+- Implemented route-level code splitting (`React.lazy` + `Suspense`) in `src/App.tsx` and Vite `manualChunks` in `vite.config.ts`, eliminating all >500 kB bundle warnings.
+- Added composite Firestore index `(passportNumber ASC, publicVisibility ASC)` in `firebase/firestore.indexes.json`.
+- Added GitHub Actions CI workflow (`.github/workflows/ci.yml`) running `typecheck`, `test`, and `build`.
+- Executed production dependency audit (`npm audit --omit=dev`: 0 critical vulnerabilities).
+
 ### Phase 7 — Enterprise Management and Impact Intelligence (v0.5.0)
 
 - Added `IMPACT_METHODOLOGY.md` defining evidence-tiered weight separation, double-counting prevention, and conversion-factor governance.
