@@ -7,7 +7,7 @@ Built by **Byzantine Nexus NG** — a circular-economy technology platform desig
 - **Primary SDG:** SDG 12 — Responsible Consumption and Production
 - **Supporting SDGs:** SDG 9, SDG 11, and SDG 13
 - **Target Hosting:** Firebase Spark Plan (`web.app`)
-- **Current Stage:** Phase 1 — Research, Discovery and Validation (Secondary research complete; primary field interviews pending execution)
+- **Current Stage:** Phase 2 — Product Requirements and Specification Complete (Phase 1 primary field interviews remain pending human execution)
 
 ---
 
@@ -25,7 +25,10 @@ Built by **Byzantine Nexus NG** — a circular-economy technology platform desig
 ```text
 rebirth-os/
 ├── docs/
-│   └── research/          # Phase 1 research, discovery & validation deliverables
+│   ├── research/          # Phase 1 research, discovery & validation deliverables
+│   └── product/           # Phase 2 RBAC, routes, resource & passport specs
+├── PRODUCT_REQUIREMENTS.md
+├── BUSINESS_MODEL.md
 ├── RESEARCH_METHODOLOGY.md
 ├── CONTRIBUTING.md
 ├── CHANGELOG.md
@@ -49,6 +52,16 @@ rebirth-os/
 | Regulatory Considerations Report | [docs/research/REGULATORY_CONSIDERATIONS_REPORT.md](./docs/research/REGULATORY_CONSIDERATIONS_REPORT.md) | Complete (NESREA / EPR / NDPA) |
 | Partner Acquisition Strategy | [docs/research/PARTNER_ACQUISITION_STRATEGY.md](./docs/research/PARTNER_ACQUISITION_STRATEGY.md) | Ready for Pilot Outreach |
 | Market Assumptions Register | [docs/research/MARKET_ASSUMPTIONS_REGISTER.md](./docs/research/MARKET_ASSUMPTIONS_REGISTER.md) | Active Register |
+
+## Phase 2 Deliverables
+
+| Deliverable | Location | Status |
+| :--- | :--- | :--- |
+| Product Requirements Document (PRD) | [PRODUCT_REQUIREMENTS.md](./PRODUCT_REQUIREMENTS.md) | Complete |
+| Business Model & Commercial Architecture | [BUSINESS_MODEL.md](./BUSINESS_MODEL.md) | Complete |
+| RBAC Permission Matrix (10 Roles) | [docs/product/RBAC_PERMISSION_MATRIX.md](./docs/product/RBAC_PERMISSION_MATRIX.md) | Complete |
+| Route Map & Workflow Specification | [docs/product/ROUTE_AND_WORKFLOW_SPEC.md](./docs/product/ROUTE_AND_WORKFLOW_SPEC.md) | Complete |
+| Resource, Assessment & DRP Specification | [docs/product/RESOURCE_AND_PASSPORT_SPEC.md](./docs/product/RESOURCE_AND_PASSPORT_SPEC.md) | Complete |
 
 ---
 
