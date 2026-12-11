@@ -14,6 +14,13 @@ import {
   VerifyEmailPage,
 } from '@/features/auth/AuthPages';
 import { AdminGuard, AuthGuard } from '@/features/auth/RouteGuards';
+import { PassportDetailPage } from '@/features/passports/PassportDetailPage';
+import { PassportsListPage } from '@/features/passports/PassportsListPage';
+import { PublicPassportPage } from '@/features/passports/PublicPassportPage';
+import { RecoveryTrackingPage } from '@/features/passports/RecoveryTrackingPage';
+import { RegisterResourcePage } from '@/features/resources/RegisterResourcePage';
+import { ResourceDetailPage } from '@/features/resources/ResourceDetailPage';
+import { ResourcesListPage } from '@/features/resources/ResourcesListPage';
 import { ContactPage } from '@/features/public/ContactPage';
 import {
   AboutPage,
@@ -58,6 +65,7 @@ export function App() {
             <Route path="/faq" element={<FaqPage />} />
             <Route path="/privacy" element={<PrivacyPolicyPage />} />
             <Route path="/terms" element={<TermsOfServicePage />} />
+            <Route path="/passport/:passportNumber" element={<PublicPassportPage />} />
 
             {/* Authentication */}
             <Route path="/auth/login" element={<LoginPage />} />
@@ -73,43 +81,15 @@ export function App() {
             <Route path="/app/audit" element={<AuthGuard><AuditHistoryPage /></AuthGuard>} />
             <Route path="/app/settings" element={<AuthGuard><SettingsPage /></AuthGuard>} />
 
-            {/* Phase 5–7 Modules (Wired & Protected) */}
-            <Route
-              path="/app/resources"
-              element={
-                <AuthGuard>
-                  <ModulePlaceholderPage
-                    title="My Resources"
-                    phase="Phase 5"
-                    description="Paginated EEE resource inventory, lifecycle tracking, and quick passport generation."
-                  />
-                </AuthGuard>
-              }
-            />
-            <Route
-              path="/app/resources/new"
-              element={
-                <AuthGuard>
-                  <ModulePlaceholderPage
-                    title="Register Resource"
-                    phase="Phase 5"
-                    description="Validated EEE registration capturing ownership declaration, condition, weight estimates, and consent."
-                  />
-                </AuthGuard>
-              }
-            />
-            <Route
-              path="/app/passports"
-              element={
-                <AuthGuard>
-                  <ModulePlaceholderPage
-                    title="Digital Rebirth Passports"
-                    phase="Phase 5"
-                    description="Issue REB-COUNTRY-YEAR-UNIQUEID passports, render QR codes, and append SHA-256 chained custody events."
-                  />
-                </AuthGuard>
-              }
-            />
+            {/* Phase 5 — Resources, Digital Rebirth Passports & Recovery */}
+            <Route path="/app/resources" element={<AuthGuard><ResourcesListPage /></AuthGuard>} />
+            <Route path="/app/resources/new" element={<AuthGuard><RegisterResourcePage /></AuthGuard>} />
+            <Route path="/app/resources/:resourceId" element={<AuthGuard><ResourceDetailPage /></AuthGuard>} />
+            <Route path="/app/passports" element={<AuthGuard><PassportsListPage /></AuthGuard>} />
+            <Route path="/app/passports/:passportId" element={<AuthGuard><PassportDetailPage /></AuthGuard>} />
+            <Route path="/app/recovery" element={<AuthGuard><RecoveryTrackingPage /></AuthGuard>} />
+
+            {/* Phase 6–7 Modules */}
             <Route
               path="/app/assessments"
               element={
@@ -142,18 +122,6 @@ export function App() {
                     title="Orders & Transactions"
                     phase="Phase 6"
                     description="Track marketplace transactions from DRAFT through COMPLETED without collecting online card details during pilot."
-                  />
-                </AuthGuard>
-              }
-            />
-            <Route
-              path="/app/recovery"
-              element={
-                <AuthGuard>
-                  <ModulePlaceholderPage
-                    title="Recovery Tracking"
-                    phase="Phase 5"
-                    description="Coordinate collection, processing, custody handovers, and verified recovery completion."
                   />
                 </AuthGuard>
               }

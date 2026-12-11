@@ -94,9 +94,9 @@ export const resourceRegistrationSchema = z.object({
   ownershipDeclared: z.literal(true, {
     errorMap: () => ({ message: 'Ownership or authorised control declaration is required' }),
   }),
-  evidenceReferences: z.array(evidenceReferenceSchema).max(10).default([]),
+  evidenceReferences: z.array(evidenceReferenceSchema).max(10),
   contactPreferences: z.object({
-    allowInAppMessages: z.boolean().default(true),
+    allowInAppMessages: z.boolean(),
     preferredWindow: z.string().trim().max(80).optional(),
   }),
   consentAccepted: z.literal(true, {

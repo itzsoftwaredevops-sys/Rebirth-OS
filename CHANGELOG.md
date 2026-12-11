@@ -4,6 +4,12 @@ All notable changes to REBIRTH OS are documented in this file using [Semantic Ve
 
 ## [Unreleased]
 
+### Phase 5 — Digital Rebirth Passport and Chain of Custody (v0.3.0)
+
+- Implemented `resourceService.ts` (EEE resource intake, org/user-scoped listing, validated lifecycle state-machine transitions) and `passportService.ts` (`REB-COUNTRY-YEAR-UNIQUEID` issuance, append-only SHA-256 hash-chained custody events, public PII-redacted projection).
+- Built Register Resource (`/app/resources/new`), My Resources (`/app/resources`), Resource Detail (`/app/resources/:resourceId`), Digital Rebirth Passports (`/app/passports`), Passport Detail with QR code & live chain-integrity check (`/app/passports/:passportId`), Recovery Tracking (`/app/recovery`), and Public QR Passport View (`/passport/:passportNumber`).
+- Added 3-tier `VerificationBadge` (`Self-Recorded (Unverified)`, `Partner Attested`, `Independently Verified`) and tests for PII redaction and verification labels.
+
 ### Phase 4 — Core Application and Identity Management
 
 - Built all 13 Public Website surfaces (`Home`, `About`, `How It Works`, `Solutions`, `Marketplace`, `Impact`, `Partners`, `Pricing`, `Contact`, `FAQ`, `Privacy`, `Terms`, and Authentication pages) with mobile-first responsive layout and anti-fabrication guardrails.
