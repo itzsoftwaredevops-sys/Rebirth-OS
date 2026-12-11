@@ -4,6 +4,13 @@ All notable changes to REBIRTH OS are documented in this file using [Semantic Ve
 
 ## [Unreleased]
 
+### Phase 7 — Enterprise Management and Impact Intelligence (v0.5.0)
+
+- Added `IMPACT_METHODOLOGY.md` defining evidence-tiered weight separation, double-counting prevention, and conversion-factor governance.
+- Implemented `src/domain/impact.ts` (deduplication by `resourceId` prioritizing highest verification tier), `src/lib/csv.ts` (RFC-4180 + formula-injection-safe CSV export), and `src/services/impactService.ts`.
+- Upgraded Enterprise Overview (`/app`) with live Firestore KPIs and built Impact Analytics (`/app/impact`) with Recharts outcome visualizations, documented recovery logging, and CSV exports.
+- Added unit tests for impact deduplication, weight separation, and CSV escaping.
+
 ### Phase 6 — AI Assessment, Circular Marketplace & Partner Matching (v0.4.0)
 
 - Implemented deterministic explainable resource assessment engine (`src/domain/assessment.ts`, `assessmentService.ts`, `/app/assessments`) with mandatory hazardous screening gating (`SPECIALIST_REVIEW_REQUIRED`, `humanReviewRequired: true`).

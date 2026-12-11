@@ -3,10 +3,11 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AdminModulePage } from '@/features/admin/AdminPages';
 import { AuditHistoryPage, NotificationsPage } from '@/features/app/NotificationsAndAuditPages';
 import { OrganisationPage } from '@/features/app/OrganisationPage';
-import { ModulePlaceholderPage, OverviewPage } from '@/features/app/OverviewPage';
+import { OverviewPage } from '@/features/app/OverviewPage';
 import { SettingsPage } from '@/features/app/SettingsPage';
 import { UserManagementPage } from '@/features/app/UserManagementPage';
 import { AssessmentPage } from '@/features/assessments/AssessmentPage';
+import { ImpactAnalyticsPage } from '@/features/impact/ImpactAnalyticsPage';
 import { AuthProvider } from '@/features/auth/AuthContext';
 import {
   ForgotPasswordPage,
@@ -100,18 +101,7 @@ export function App() {
             <Route path="/app/partners" element={<AuthGuard><PartnersPage /></AuthGuard>} />
 
             {/* Phase 7 — Impact Analytics */}
-            <Route
-              path="/app/impact"
-              element={
-                <AuthGuard>
-                  <ModulePlaceholderPage
-                    title="Impact Analytics"
-                    phase="Phase 7"
-                    description="Evidence-backed waste diversion, recovered material mass, SDG 12 metrics, and CSV exports."
-                  />
-                </AuthGuard>
-              }
-            />
+            <Route path="/app/impact" element={<AuthGuard><ImpactAnalyticsPage /></AuthGuard>} />
 
             {/* Administrative Application (/admin/*) */}
             <Route

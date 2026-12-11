@@ -1,11 +1,55 @@
 import { Link } from 'react-router-dom';
-import { Building2, PlusCircle, QrCode, Users } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { BarChart3, Building2, PlusCircle, QrCode, Users } from 'lucide-react';
 import { AppShellLayout } from '@/components/layout/AppShellLayout';
 import { Badge, Card } from '@/components/ui/primitives';
+import { aggregateImpactRecords, gramsToKilograms } from '@/domain/impact';
 import { useAuth } from '@/features/auth/AuthContext';
+import { listImpactRecords } from '@/services/impactService';
+import { listPassports } from '@/services/passportService';
+import { listResources } from '@/services/resourceService';
 
 export function OverviewPage() {
-  const { profile, activeMembership, memberships } = useAuth();
+  const { firebaseUser, profile, activeOrgId, activeMembership, memberships } = useAuth();
+
+  const resourcesQuery = useQuery({
+    queryKey: ['overview-resources', activeOrgId ?? firebaseUser?.uid],
+    queryFn: () =>
+      listResources({
+        ownerUid: firebaseUser!.uid,
+        organisationId: activeOrgId,
+      }),
+    enabled: Boolean(firebaseUser?.uid),
+  });
+
+  const passportsQuery = useQuery({
+    queryKey: ['overview-passports', activeOrgId ?? firebaseUser?.uid],
+    queryFn: () =>
+      listPassports({
+        ownerUid: firebaseUser!.uid,
+        organisationId: activeOrgId,
+      }),
+    enabled: Boolean(firebaseUser?.uid),
+  });
+
+  const impactQuery = useQuery({
+    queryKey: ['overview-impact', activeOrgId ?? firebaseUser?.uid],
+    queryFn: () =>
+      listImpactRecords({
+        actorUid: firebaseUser!.uid,
+        organisationId: activeOrgId,
+      }),
+    enabled: Boolean(firebaseUser?.uid),
+  });
+
+  const resources = resourcesQuery.data ?? [];
+  const passports = passportsQuery.data ?? [];
+  const impactSummary = aggregateImpactRecords(impactQuery.data ?? []);
+
+  const awaitingAssessment = resources.filter((r) => r.lifecycleStatus === 'REGISTERED').length;
+  const activeRecoveries = passports.filter((p) =>
+    ['MATCHED', 'COLLECTED', 'IN_PROCESSING'].includes(p.currentStatus),
+  ).length;
 
   return (
     <AppShellLayout>
@@ -21,47 +65,64 @@ export function OverviewPage() {
                 : 'Operating in your Personal Workspace.'}
             </p>
           </div>
-          <Link
-            to="/app/organisation"
-            className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-800 px-4 text-sm font-medium text-white hover:bg-emerald-700"
-          >
-            <Building2 className="h-4 w-4" aria-hidden="true" />
-            Manage Organisation
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              to="/app/resources/new"
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-800 px-4 text-sm font-medium text-white hover:bg-emerald-700"
+            >
+              <PlusCircle className="h-4 w-4" aria-hidden="true" />
+              Register Resource
+            </Link>
+            <Link
+              to="/app/impact"
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-800 hover:bg-slate-50"
+            >
+              <BarChart3 className="h-4 w-4" aria-hidden="true" />
+              Impact Report
+            </Link>
+          </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Card>
             <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
-              Active Memberships
-            </p>
-            <p className="mt-2 text-2xl font-semibold text-slate-900">{memberships.length}</p>
-            <p className="mt-1 text-xs text-slate-500">Multi-tenant scoped workspaces</p>
-          </Card>
-          <Card>
-            <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
-              Account Status
-            </p>
-            <div className="mt-2">
-              <Badge tone={profile?.status === 'ACTIVE' ? 'emerald' : 'amber'}>
-                {profile?.status ?? 'ACTIVE'}
-              </Badge>
-            </div>
-            <p className="mt-2 text-xs text-slate-500">Country: {profile?.countryCode ?? 'NG'}</p>
-          </Card>
-          <Card>
-            <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
               Registered Resources
             </p>
-            <p className="mt-2 text-2xl font-semibold text-slate-900">0</p>
-            <p className="mt-1 text-xs text-slate-500">Active in Phase 5</p>
+            <p className="mt-2 text-2xl font-semibold text-slate-900">{resources.length}</p>
+            <p className="mt-1 text-xs text-slate-500">
+              {awaitingAssessment} awaiting assessment
+            </p>
           </Card>
           <Card>
             <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
-              Verified Recoveries
+              Active Recoveries
             </p>
-            <p className="mt-2 text-2xl font-semibold text-slate-900">0</p>
-            <p className="mt-1 text-xs text-slate-500">Evidence-backed only</p>
+            <p className="mt-2 text-2xl font-semibold text-slate-900">{activeRecoveries}</p>
+            <p className="mt-1 text-xs text-slate-500">
+              {passports.length} Digital Rebirth Passport(s)
+            </p>
+          </Card>
+          <Card>
+            <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
+              Documented Outcomes
+            </p>
+            <p className="mt-2 text-2xl font-semibold text-slate-900">
+              {impactSummary.totalDocumentedOutcomes}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              {impactSummary.verifiedOutcomeCount} independently verified
+            </p>
+          </Card>
+          <Card>
+            <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
+              Verified Mass / Workspaces
+            </p>
+            <p className="mt-2 text-2xl font-semibold text-slate-900">
+              {gramsToKilograms(impactSummary.totalVerifiedWeightGrams)} kg
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              {memberships.length} org membership(s)
+            </p>
           </Card>
         </div>
 
@@ -69,21 +130,21 @@ export function OverviewPage() {
           {[
             {
               icon: Building2,
-              title: 'Create or Manage Organisation',
-              desc: 'Set up an institutional, SME, or recovery partner workspace with ISO currency and country rules.',
+              title: 'Organisation Workspace',
+              desc: 'Configure legal entity profile, country, ISO currency, and verification status.',
               to: '/app/organisation',
             },
             {
               icon: Users,
-              title: 'Invite Team Members',
-              desc: 'Assign scoped organisation roles (Admin, Business Owner, Partner, Auditor).',
+              title: 'Team & Roles',
+              desc: 'Invite members with scoped roles (Admin, Business Owner, Partner, Auditor).',
               to: '/app/users',
             },
             {
-              icon: PlusCircle,
-              title: 'Register Resources & Passports',
-              desc: 'Resource intake, Digital Rebirth Passports, and custody events launch in Phase 5.',
-              to: '/app/resources',
+              icon: BarChart3,
+              title: 'Impact Intelligence & CSV',
+              desc: 'Inspect deduplicated recovery outcomes, separate estimated vs. verified mass, and export CSV reports.',
+              to: '/app/impact',
             },
           ].map(({ icon: Icon, title, desc, to }) => (
             <Link key={title} to={to} className="block">
