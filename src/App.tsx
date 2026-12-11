@@ -1,6 +1,33 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import { ShieldCheck, Recycle, QrCode, Store } from 'lucide-react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AdminModulePage } from '@/features/admin/AdminPages';
+import { AuditHistoryPage, NotificationsPage } from '@/features/app/NotificationsAndAuditPages';
+import { OrganisationPage } from '@/features/app/OrganisationPage';
+import { ModulePlaceholderPage, OverviewPage } from '@/features/app/OverviewPage';
+import { SettingsPage } from '@/features/app/SettingsPage';
+import { UserManagementPage } from '@/features/app/UserManagementPage';
+import { AuthProvider } from '@/features/auth/AuthContext';
+import {
+  ForgotPasswordPage,
+  LoginPage,
+  RegisterPage,
+  VerifyEmailPage,
+} from '@/features/auth/AuthPages';
+import { AdminGuard, AuthGuard } from '@/features/auth/RouteGuards';
+import { ContactPage } from '@/features/public/ContactPage';
+import {
+  AboutPage,
+  FaqPage,
+  HomePage,
+  HowItWorksPage,
+  PartnerWithUsPage,
+  PricingPage,
+  PrivacyPolicyPage,
+  PublicImpactPage,
+  PublicMarketplacePage,
+  SolutionsPage,
+  TermsOfServicePage,
+} from '@/features/public/PublicPages';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -12,87 +39,178 @@ const queryClient = new QueryClient({
   },
 });
 
-function FoundationShell() {
-  return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-800 text-white">
-              <Recycle className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold tracking-tight text-slate-900">REBIRTH OS</p>
-              <p className="text-xs text-slate-500">Byzantine Nexus NG</p>
-            </div>
-          </div>
-          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">
-            Phase 3 Architecture Foundation
-          </span>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-6xl px-6 py-16">
-        <div className="max-w-2xl">
-          <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700">
-            SDG 12 · Circular Economy Operating Platform
-          </p>
-          <h1 className="mt-3 text-4xl font-semibold tracking-tight text-slate-900">
-            Give Resources Another Life.
-          </h1>
-          <p className="mt-4 text-base leading-relaxed text-slate-600">
-            Modular monolith architecture initialized with TypeScript strict mode, Cloud Firestore
-            multi-tenant security rules, ISO currency handling, lifecycle state machines, and
-            tamper-evident Digital Rebirth Passport foundations.
-          </p>
-        </div>
-
-        <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            {
-              icon: QrCode,
-              title: 'Digital Rebirth Passport',
-              desc: 'REB-COUNTRY-YEAR-UNIQUEID identifiers with SHA-256 event chaining.',
-            },
-            {
-              icon: ShieldCheck,
-              title: 'Database-Enforced RBAC',
-              desc: '10 roles with organisation-scoped multi-tenant Firestore security rules.',
-            },
-            {
-              icon: Recycle,
-              title: 'Lifecycle State Machine',
-              desc: 'Validated transitions from REGISTERED through RECOVERED.',
-            },
-            {
-              icon: Store,
-              title: 'Circular Marketplace',
-              desc: 'ISO currency minor units and transparent partner matching foundation.',
-            },
-          ].map(({ icon: Icon, title, desc }) => (
-            <div
-              key={title}
-              className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-            >
-              <Icon className="h-5 w-5 text-emerald-700" />
-              <h2 className="mt-3 text-sm font-semibold text-slate-900">{title}</h2>
-              <p className="mt-1.5 text-sm text-slate-600">{desc}</p>
-            </div>
-          ))}
-        </div>
-      </main>
-    </div>
-  );
-}
-
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <Routes>
-          <Route path="*" element={<FoundationShell />} />
-        </Routes>
-      </BrowserRouter>
+      <AuthProvider>
+        <BrowserRouter>
+          <Routes>
+            {/* Public Website (13 Surfaces) */}
+            <Route path="/" element={<HomePage />} />
+            <Route path="/about" element={<AboutPage />} />
+            <Route path="/how-it-works" element={<HowItWorksPage />} />
+            <Route path="/solutions" element={<SolutionsPage />} />
+            <Route path="/marketplace" element={<PublicMarketplacePage />} />
+            <Route path="/impact" element={<PublicImpactPage />} />
+            <Route path="/partners" element={<PartnerWithUsPage />} />
+            <Route path="/pricing" element={<PricingPage />} />
+            <Route path="/contact" element={<ContactPage />} />
+            <Route path="/faq" element={<FaqPage />} />
+            <Route path="/privacy" element={<PrivacyPolicyPage />} />
+            <Route path="/terms" element={<TermsOfServicePage />} />
+
+            {/* Authentication */}
+            <Route path="/auth/login" element={<LoginPage />} />
+            <Route path="/auth/register" element={<RegisterPage />} />
+            <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/auth/verify-email" element={<VerifyEmailPage />} />
+
+            {/* Authenticated Application (/app/*) */}
+            <Route path="/app" element={<AuthGuard><OverviewPage /></AuthGuard>} />
+            <Route path="/app/organisation" element={<AuthGuard><OrganisationPage /></AuthGuard>} />
+            <Route path="/app/users" element={<AuthGuard><UserManagementPage /></AuthGuard>} />
+            <Route path="/app/notifications" element={<AuthGuard><NotificationsPage /></AuthGuard>} />
+            <Route path="/app/audit" element={<AuthGuard><AuditHistoryPage /></AuthGuard>} />
+            <Route path="/app/settings" element={<AuthGuard><SettingsPage /></AuthGuard>} />
+
+            {/* Phase 5–7 Modules (Wired & Protected) */}
+            <Route
+              path="/app/resources"
+              element={
+                <AuthGuard>
+                  <ModulePlaceholderPage
+                    title="My Resources"
+                    phase="Phase 5"
+                    description="Paginated EEE resource inventory, lifecycle tracking, and quick passport generation."
+                  />
+                </AuthGuard>
+              }
+            />
+            <Route
+              path="/app/resources/new"
+              element={
+                <AuthGuard>
+                  <ModulePlaceholderPage
+                    title="Register Resource"
+                    phase="Phase 5"
+                    description="Validated EEE registration capturing ownership declaration, condition, weight estimates, and consent."
+                  />
+                </AuthGuard>
+              }
+            />
+            <Route
+              path="/app/passports"
+              element={
+                <AuthGuard>
+                  <ModulePlaceholderPage
+                    title="Digital Rebirth Passports"
+                    phase="Phase 5"
+                    description="Issue REB-COUNTRY-YEAR-UNIQUEID passports, render QR codes, and append SHA-256 chained custody events."
+                  />
+                </AuthGuard>
+              }
+            />
+            <Route
+              path="/app/assessments"
+              element={
+                <AuthGuard>
+                  <ModulePlaceholderPage
+                    title="Resource Assessment"
+                    phase="Phase 6"
+                    description="Deterministic explainable assessment engine with safety warnings and human-review escalation."
+                  />
+                </AuthGuard>
+              }
+            />
+            <Route
+              path="/app/marketplace"
+              element={
+                <AuthGuard>
+                  <ModulePlaceholderPage
+                    title="Circular Marketplace"
+                    phase="Phase 6"
+                    description="Create listings, manage seller offers, and submit structured buyer enquiries."
+                  />
+                </AuthGuard>
+              }
+            />
+            <Route
+              path="/app/transactions"
+              element={
+                <AuthGuard>
+                  <ModulePlaceholderPage
+                    title="Orders & Transactions"
+                    phase="Phase 6"
+                    description="Track marketplace transactions from DRAFT through COMPLETED without collecting online card details during pilot."
+                  />
+                </AuthGuard>
+              }
+            />
+            <Route
+              path="/app/recovery"
+              element={
+                <AuthGuard>
+                  <ModulePlaceholderPage
+                    title="Recovery Tracking"
+                    phase="Phase 5"
+                    description="Coordinate collection, processing, custody handovers, and verified recovery completion."
+                  />
+                </AuthGuard>
+              }
+            />
+            <Route
+              path="/app/partners"
+              element={
+                <AuthGuard>
+                  <ModulePlaceholderPage
+                    title="Recovery Partners"
+                    phase="Phase 6"
+                    description="Verified partner directory and transparent capability/proximity matching scores."
+                  />
+                </AuthGuard>
+              }
+            />
+            <Route
+              path="/app/impact"
+              element={
+                <AuthGuard>
+                  <ModulePlaceholderPage
+                    title="Impact Analytics"
+                    phase="Phase 7"
+                    description="Evidence-backed waste diversion, recovered material mass, SDG 12 metrics, and CSV exports."
+                  />
+                </AuthGuard>
+              }
+            />
+
+            {/* Administrative Application (/admin/*) */}
+            <Route
+              path="/admin"
+              element={
+                <AdminGuard>
+                  <AdminModulePage
+                    title="Platform Overview"
+                    description="System-wide governance console for SUPER_ADMIN and PLATFORM_ADMIN operators."
+                  />
+                </AdminGuard>
+              }
+            />
+            <Route
+              path="/admin/*"
+              element={
+                <AdminGuard>
+                  <AdminModulePage
+                    title="Administrative Module"
+                    description="Full user suspension, organisation verification, partner permit review, and passport verification controls expand across Phases 5–8."
+                  />
+                </AdminGuard>
+              }
+            />
+
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </AuthProvider>
     </QueryClientProvider>
   );
 }

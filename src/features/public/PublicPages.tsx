@@ -1,0 +1,413 @@
+import { Link } from 'react-router-dom';
+import {
+  ArrowRight,
+  Building2,
+  CheckCircle2,
+  ClipboardCheck,
+  Handshake,
+  QrCode,
+  ShieldCheck,
+  Store,
+} from 'lucide-react';
+import { PublicLayout } from '@/components/layout/PublicLayout';
+import { Badge, Card, EmptyState } from '@/components/ui/primitives';
+
+function PageHeader({
+  eyebrow,
+  title,
+  description,
+}: {
+  eyebrow: string;
+  title: string;
+  description: string;
+}) {
+  return (
+    <section className="border-b border-slate-200 bg-white">
+      <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
+        <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700">
+          {eyebrow}
+        </p>
+        <h1 className="mt-2.5 max-w-3xl text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">
+          {title}
+        </h1>
+        <p className="mt-4 max-w-2xl text-base leading-relaxed text-slate-600">{description}</p>
+      </div>
+    </section>
+  );
+}
+
+export function HomePage() {
+  return (
+    <PublicLayout>
+      <section className="border-b border-slate-200 bg-white">
+        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-24">
+          <Badge tone="emerald">SDG 12 · Responsible Consumption & Production</Badge>
+          <h1 className="mt-4 max-w-3xl text-4xl font-semibold tracking-tight text-slate-900 sm:text-5xl">
+            Give Resources Another Life.
+          </h1>
+          <p className="mt-5 max-w-2xl text-lg leading-relaxed text-slate-600">
+            REBIRTH OS by Byzantine Nexus NG is a digital circular-economy operating platform
+            connecting asset owners with verified repairers, refurbishers, licensed recyclers, and
+            circular buyers—starting with Electrical and Electronic Equipment (EEE) in Nigeria.
+          </p>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Link
+              to="/auth/register"
+              className="inline-flex h-11 items-center gap-2 rounded-lg bg-emerald-800 px-5 text-sm font-medium text-white hover:bg-emerald-700"
+            >
+              Register a Resource
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+            <Link
+              to="/how-it-works"
+              className="inline-flex h-11 items-center rounded-lg border border-slate-300 bg-white px-5 text-sm font-medium text-slate-800 hover:bg-slate-50"
+            >
+              How It Works
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
+        <h2 className="text-xl font-semibold text-slate-900">Four Core Platform Capabilities</h2>
+        <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            {
+              icon: QrCode,
+              title: 'Digital Rebirth Passport',
+              desc: 'Globally unique lifecycle IDs (REB-COUNTRY-YEAR-UNIQUEID) with QR resolution and tamper-evident event chaining.',
+            },
+            {
+              icon: ClipboardCheck,
+              title: 'Explainable Assessment',
+              desc: 'Deterministic triage routing EEE to reuse, repair, refurbishment, recycling, or specialist hazardous review.',
+            },
+            {
+              icon: ShieldCheck,
+              title: 'Verified Chain of Custody',
+              desc: 'Append-only custody history clearly distinguishing Recorded, Attested, and Independently Verified events.',
+            },
+            {
+              icon: Store,
+              title: 'Circular Marketplace',
+              desc: 'Transparent listings, capability-based partner matching, and structured transaction tracking.',
+            },
+          ].map(({ icon: Icon, title, desc }) => (
+            <Card key={title}>
+              <Icon className="h-5 w-5 text-emerald-700" aria-hidden="true" />
+              <h3 className="mt-3 text-sm font-semibold text-slate-900">{title}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600">{desc}</p>
+            </Card>
+          ))}
+        </div>
+      </section>
+    </PublicLayout>
+  );
+}
+
+export function AboutPage() {
+  return (
+    <PublicLayout>
+      <PageHeader
+        eyebrow="About REBIRTH OS"
+        title="Transforming underutilized electronics into traceable economic opportunities."
+        description="Built by Byzantine Nexus NG as a for-profit, technology-enabled social enterprise anchored in Nigeria and engineered for international circular-economy operations."
+      />
+      <div className="mx-auto grid max-w-6xl gap-6 px-4 py-12 sm:px-6 md:grid-cols-2">
+        <Card>
+          <h2 className="text-base font-semibold text-slate-900">Asset-Light Coordination</h2>
+          <p className="mt-2 text-sm leading-relaxed text-slate-600">
+            Rather than duplicating physical recycling plants, REBIRTH OS coordinates existing
+            repair technicians, refurbishers, and NESREA-licensed recyclers through structured
+            assessment, digital passports, and verifiable custody workflows.
+          </p>
+        </Card>
+        <Card>
+          <h2 className="text-base font-semibold text-slate-900">Evidence-First Sustainability</h2>
+          <p className="mt-2 text-sm leading-relaxed text-slate-600">
+            Environmental claims on REBIRTH OS are strictly separated into estimates, measured
+            weights, and independently verified recovery outcomes—supporting SDG 12, 9, 11, and 13
+            without greenwashing.
+          </p>
+        </Card>
+      </div>
+    </PublicLayout>
+  );
+}
+
+export function HowItWorksPage() {
+  const steps = [
+    ['1. Register Resource', 'Log device details, condition, location, ownership declaration, and consent.'],
+    ['2. Deterministic Assessment', 'Receive an explainable recommendation (reuse, repair, refurbish, recycle, or specialist review).'],
+    ['3. Issue Rebirth Passport', 'Generate a unique DRP (REB-COUNTRY-YEAR-UNIQUEID) with scannable QR code.'],
+    ['4. Match Verified Partner', 'Connect with vetted repairers, refurbishers, buyers, or licensed recyclers.'],
+    ['5. Track Chain of Custody', 'Record append-only handover events from collection through documented recovery.'],
+    ['6. Measure Real Impact', 'Export evidence-backed reports separating estimated and verified weights.'],
+  ];
+
+  return (
+    <PublicLayout>
+      <PageHeader
+        eyebrow="Lifecycle Workflow"
+        title="How REBIRTH OS Works"
+        description="Every eligible electronic asset follows an explicit, auditable state machine from registration to documented recovery."
+      />
+      <div className="mx-auto grid max-w-6xl gap-6 px-4 py-12 sm:px-6 md:grid-cols-3">
+        {steps.map(([title, desc]) => (
+          <Card key={title}>
+            <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
+            <p className="mt-2 text-sm text-slate-600">{desc}</p>
+          </Card>
+        ))}
+      </div>
+    </PublicLayout>
+  );
+}
+
+export function SolutionsPage() {
+  const audiences = [
+    {
+      icon: Building2,
+      title: 'Corporations, SMEs & Universities',
+      desc: 'Multi-tenant workspaces for IT asset retirement, audit trails, custody attestation, and CSV impact exports.',
+    },
+    {
+      icon: Handshake,
+      title: 'Repairers, Refurbishers & Licensed Recyclers',
+      desc: 'Pre-assessed inbound leads matched by capability and region, verified badges, and digital custody logging.',
+    },
+    {
+      icon: CheckCircle2,
+      title: 'Individuals & Circular Buyers',
+      desc: 'Free community accounts to assess unused electronics, discover graded listings, and inspect public passports.',
+    },
+  ];
+
+  return (
+    <PublicLayout>
+      <PageHeader
+        eyebrow="Solutions"
+        title="Designed for every actor in the circular electronics lifecycle."
+        description="Role-based permissions and organisation-level isolation keep institutional data private while enabling transparent circular transactions."
+      />
+      <div className="mx-auto grid max-w-6xl gap-6 px-4 py-12 sm:px-6 md:grid-cols-3">
+        {audiences.map(({ icon: Icon, title, desc }) => (
+          <Card key={title}>
+            <Icon className="h-5 w-5 text-emerald-700" aria-hidden="true" />
+            <h2 className="mt-3 text-base font-semibold text-slate-900">{title}</h2>
+            <p className="mt-2 text-sm text-slate-600">{desc}</p>
+          </Card>
+        ))}
+      </div>
+    </PublicLayout>
+  );
+}
+
+export function PublicMarketplacePage() {
+  return (
+    <PublicLayout>
+      <PageHeader
+        eyebrow="Circular Marketplace"
+        title="Discover graded resources, refurbished electronics, and recovery services."
+        description="Only explicitly published listings appear publicly. Private organisational records and personal contact details are never exposed."
+      />
+      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+        <EmptyState
+          title="No published public listings yet"
+          description="Published circular electronics listings and verified recovery service offers will appear here once pilot sellers publish listings in Phase 6."
+          action={
+            <Link
+              to="/auth/register"
+              className="inline-flex h-10 items-center rounded-lg bg-emerald-800 px-4 text-sm font-medium text-white hover:bg-emerald-700"
+            >
+              Sign up to list or enquire
+            </Link>
+          }
+        />
+      </div>
+    </PublicLayout>
+  );
+}
+
+export function PublicImpactPage() {
+  return (
+    <PublicLayout>
+      <PageHeader
+        eyebrow="Impact Intelligence"
+        title="Evidence-Backed Circular Economy Impact"
+        description="REBIRTH OS never treats registered assets as waste diverted. Only completed, documented recovery outcomes count toward environmental reporting."
+      />
+      <div className="mx-auto max-w-6xl space-y-6 px-4 py-12 sm:px-6">
+        <div className="grid gap-6 sm:grid-cols-3">
+          {[
+            ['Verified Recoveries', '0', 'Populated exclusively from completed, evidenced outcomes'],
+            ['Verified Recovered Mass', '0 kg', 'Separates estimated, measured, and verified weight'],
+            ['Methodology Version', 'v1.0', 'Documented conversion factors & double-counting controls'],
+          ].map(([label, value, note]) => (
+            <Card key={label}>
+              <p className="text-xs font-medium uppercase tracking-wider text-slate-500">{label}</p>
+              <p className="mt-2 text-2xl font-semibold text-slate-900">{value}</p>
+              <p className="mt-1 text-xs text-slate-500">{note}</p>
+            </Card>
+          ))}
+        </div>
+      </div>
+    </PublicLayout>
+  );
+}
+
+export function PartnerWithUsPage() {
+  return (
+    <PublicLayout>
+      <PageHeader
+        eyebrow="Recovery Partner Network"
+        title="Partner With REBIRTH OS"
+        description="We onboard vetted repair technicians, refurbishment businesses, and NESREA/state-licensed e-waste recyclers."
+      />
+      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+        <Card>
+          <h2 className="text-base font-semibold text-slate-900">Verification Requirements</h2>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-slate-600">
+            <li>Registered organisation profile with declared capabilities and service regions.</li>
+            <li>Active NESREA / state environmental permits required for hazardous WEEE recycling.</li>
+            <li>Commitment to honest custody attestation and transparent pricing.</li>
+          </ul>
+          <div className="mt-6 flex gap-3">
+            <Link
+              to="/auth/register"
+              className="inline-flex h-10 items-center rounded-lg bg-emerald-800 px-4 text-sm font-medium text-white hover:bg-emerald-700"
+            >
+              Apply as a Partner
+            </Link>
+            <Link
+              to="/contact"
+              className="inline-flex h-10 items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-800 hover:bg-slate-50"
+            >
+              Contact Partnerships Team
+            </Link>
+          </div>
+        </Card>
+      </div>
+    </PublicLayout>
+  );
+}
+
+export function PricingPage() {
+  const tiers = [
+    ['Community (Individuals)', 'Free', 'Resource registration, deterministic assessment, public DRP viewing, marketplace browsing.'],
+    ['Business (SMEs)', 'Pilot Free (Validation Pending)', 'Multi-user organisation workspace, member roles, bulk tracking, custody logs.'],
+    ['Enterprise & Institutional', 'Pilot Free (Validation Pending)', 'Auditor seats, custom regulatory profiles, exportable verification & SDG reports.'],
+  ];
+
+  return (
+    <PublicLayout>
+      <PageHeader
+        eyebrow="Pricing"
+        title="Transparent, Pilot-First Commercial Model"
+        description="Paid subscriptions and marketplace commissions are currently inactive while pricing and service terms are validated with pilot participants."
+      />
+      <div className="mx-auto grid max-w-6xl gap-6 px-4 py-12 sm:px-6 md:grid-cols-3">
+        {tiers.map(([name, price, desc]) => (
+          <Card key={name}>
+            <h2 className="text-base font-semibold text-slate-900">{name}</h2>
+            <p className="mt-2 text-lg font-semibold text-emerald-800">{price}</p>
+            <p className="mt-2 text-sm text-slate-600">{desc}</p>
+          </Card>
+        ))}
+      </div>
+    </PublicLayout>
+  );
+}
+
+export function FaqPage() {
+  const items = [
+    ['What electronics are eligible?', 'Computers, laptops, monitors, printers, mobile devices, networking gear, and office electronics. Hazardous items are routed only to licensed specialist partners.'],
+    ['Does REBIRTH OS wipe my data?', 'No. Asset owners are responsible for wiping data before handover or selecting a verified partner offering certified data destruction.'],
+    ['What do the passport verification badges mean?', 'Recorded = submitted by user/org; Attested = confirmed by a verified recovery partner; Independently Verified = evidence reviewed through an approved verification process.'],
+    ['Does REBIRTH OS collect online card payments?', 'Not during the initial pilot. Marketplace enquiries and transaction states are tracked transparently without collecting payment card details.'],
+  ];
+
+  return (
+    <PublicLayout>
+      <PageHeader
+        eyebrow="FAQ"
+        title="Frequently Asked Questions"
+        description="Clear answers on eligibility, data privacy, verification levels, and hazardous equipment handling."
+      />
+      <div className="mx-auto max-w-4xl space-y-4 px-4 py-12 sm:px-6">
+        {items.map(([q, a]) => (
+          <Card key={q}>
+            <h2 className="text-sm font-semibold text-slate-900">{q}</h2>
+            <p className="mt-2 text-sm text-slate-600">{a}</p>
+          </Card>
+        ))}
+      </div>
+    </PublicLayout>
+  );
+}
+
+export function PrivacyPolicyPage() {
+  return (
+    <PublicLayout>
+      <PageHeader
+        eyebrow="Legal"
+        title="Privacy Policy"
+        description="Aligned with the Nigeria Data Protection Act (NDPA) 2023 principles of data minimization, purpose limitation, and transparency."
+      />
+      <div className="mx-auto max-w-4xl space-y-6 px-4 py-12 text-sm leading-relaxed text-slate-600 sm:px-6">
+        <Card>
+          <h2 className="text-base font-semibold text-slate-900">1. Data We Collect</h2>
+          <p className="mt-2">
+            We collect account identity details (name, email, country, locale), organisation
+            membership records, and structured resource/custody metadata necessary to operate
+            REBIRTH OS.
+          </p>
+          <h2 className="mt-5 text-base font-semibold text-slate-900">2. Public Passport Redaction</h2>
+          <p className="mt-2">
+            Public Digital Rebirth Passport pages display only non-sensitive asset lifecycle and
+            verification status. Personal contact details, identity documents, and confidential
+            pricing are never exposed publicly.
+          </p>
+          <h2 className="mt-5 text-base font-semibold text-slate-900">3. Account Deletion</h2>
+          <p className="mt-2">
+            Users may request account deletion at any time from Account Settings. Append-only
+            compliance and custody audit records are retained in anonymized form where required for
+            chain-of-custody integrity.
+          </p>
+        </Card>
+      </div>
+    </PublicLayout>
+  );
+}
+
+export function TermsOfServicePage() {
+  return (
+    <PublicLayout>
+      <PageHeader
+        eyebrow="Legal"
+        title="Terms of Service"
+        description="Governing use of REBIRTH OS by individuals, organisations, recovery partners, and buyers."
+      />
+      <div className="mx-auto max-w-4xl space-y-6 px-4 py-12 text-sm leading-relaxed text-slate-600 sm:px-6">
+        <Card>
+          <h2 className="text-base font-semibold text-slate-900">1. Coordination Role</h2>
+          <p className="mt-2">
+            Byzantine Nexus NG operates REBIRTH OS as a digital coordination platform. REBIRTH OS
+            does not guarantee recovery value, buyer availability, or third-party service outcomes.
+          </p>
+          <h2 className="mt-5 text-base font-semibold text-slate-900">2. Hazardous Equipment</h2>
+          <p className="mt-2">
+            Users must accurately disclose hazardous damage (e.g., swollen batteries, broken CRTs).
+            Hazardous materials may only be transferred to appropriately authorised, licensed
+            recovery partners.
+          </p>
+          <h2 className="mt-5 text-base font-semibold text-slate-900">3. Honest Reporting</h2>
+          <p className="mt-2">
+            Submitting false ownership declarations, fabricated recovery evidence, or unauthorized
+            custody attestations may result in immediate account suspension.
+          </p>
+        </Card>
+      </div>
+    </PublicLayout>
+  );
+}

@@ -4,6 +4,14 @@ All notable changes to REBIRTH OS are documented in this file using [Semantic Ve
 
 ## [Unreleased]
 
+### Phase 4 — Core Application and Identity Management
+
+- Built all 13 Public Website surfaces (`Home`, `About`, `How It Works`, `Solutions`, `Marketplace`, `Impact`, `Partners`, `Pricing`, `Contact`, `FAQ`, `Privacy`, `Terms`, and Authentication pages) with mobile-first responsive layout and anti-fabrication guardrails.
+- Implemented Firebase Authentication workflows (`register`, `login`, `logout`, `email verification`, `password recovery`, `profile update`, `account deletion request`) with anti-enumeration error sanitization.
+- Implemented `AuthContext`, active-organisation multi-tenant switcher, `AuthGuard` (blocking unauthenticated and suspended accounts), and `AdminGuard`.
+- Built Authenticated modules: `Overview`, `Organisation Management`, `User & Membership Management` (with scoped invitations), `Notifications`, `Audit History` (append-only), and `Account Settings`.
+- Added unit and component tests for auth error sanitization and route guards.
+
 ### Phase 3 — System Architecture & Technical Foundation (v0.1.0)
 
 - Added `SYSTEM_ARCHITECTURE.md`, `DATABASE_SCHEMA.md`, `SECURITY_MODEL.md`, `TESTING_STRATEGY.md`, and `FIREBASE_DEPLOYMENT.md`.

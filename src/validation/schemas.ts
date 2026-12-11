@@ -20,8 +20,8 @@ export const registerAccountSchema = z.object({
     .string()
     .min(8, 'Password must be at least 8 characters')
     .max(128, 'Password is too long'),
-  countryCode: countryCodeSchema.default('NG'),
-  locale: z.string().trim().min(2).max(16).default('en-NG'),
+  countryCode: countryCodeSchema,
+  locale: z.string().trim().min(2).max(16),
   acceptedTerms: z.literal(true, {
     errorMap: () => ({ message: 'You must accept the Terms of Service and Privacy Policy' }),
   }),
