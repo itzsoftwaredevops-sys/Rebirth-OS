@@ -2,80 +2,62 @@
 
 **Give Resources Another Life.**
 
-Built by **Byzantine Nexus NG** — a circular-economy technology platform designed to identify, assess, recover, redistribute, and track underutilized resources, starting with Electrical and Electronic Equipment (EEE) in Nigeria with an international-ready architecture.
+Built by **Byzantine Nexus NG** — a circular-economy operating platform designed to identify, assess, recover, redistribute, and track underutilized Electrical and Electronic Equipment (EEE) in Nigeria with an international-ready architecture.
 
 - **Primary SDG:** SDG 12 — Responsible Consumption and Production
 - **Supporting SDGs:** SDG 9, SDG 11, and SDG 13
 - **Target Hosting:** Firebase Spark Plan (`web.app`)
-- **Current Stage:** Phase 8 — Security, QA, Admin Console & Deployment Readiness Complete (v0.9.0-rc; live Firebase Spark deployment & Phase 1 primary interviews pending operator execution)
+- **Release Stage:** `v0.9.0-rc` — All 9 Engineering & Venture Blueprint Phases Built *(Live Firebase Spark deployment, Phase 1 primary field interviews, and 90-day pilot execution remain pending human/operator execution)*
 
 ---
 
-## Core Capabilities (Target v1.0)
+## Core Capabilities
 
-1. **Digital Rebirth Passport (DRP):** Unique traceable lifecycle records (`REB-COUNTRY-YEAR-UNIQUEID`) with QR resolution and tamper-evident event chaining.
-2. **AI-Assisted Resource Assessment:** Explainable, deterministic rules-based assessment recommending reuse, repair, refurbishment, recycling, or specialist review.
-3. **Verified Recovery Chain of Custody:** Append-only custody logs distinguishing *Recorded*, *Attested*, and *Independently Verified* events.
-4. **Circular Resource Marketplace:** Listings, partner matching, enquiry/offer tracking, and transaction lifecycle management.
+1. **Digital Rebirth Passport (DRP):** Globally unique lifecycle IDs (`REB-COUNTRY-YEAR-UNIQUEID`), QR code generation, PII-redacted public passport resolution (`/passport/:passportNumber`), and tamper-evident SHA-256 event chaining.
+2. **Explainable Resource Assessment:** Deterministic rules engine (`v1.0.0`) routing EEE to reuse, repair, refurbishment, recycling, or mandatory `SPECIALIST_REVIEW_REQUIRED` for hazardous items (zero paid AI API dependency).
+3. **Verified Recovery Chain of Custody:** Append-only custody logs strictly distinguishing *Self-Recorded (Unverified)*, *Partner Attested*, and *Independently Verified* events.
+4. **Circular Resource Marketplace & Matching:** ISO 4217 minor-unit listings, transparent capability/proximity partner matching with hazardous safety gating, structured enquiry/transaction tracking, and dispute reporting.
+5. **Enterprise & Impact Intelligence:** Multi-tenant organisation workspaces, 10-role RBAC enforced in Firestore Security Rules, deduplicated SDG 12 impact analytics, Recharts visualizations, and formula-safe CSV exports.
 
 ---
 
-## Repository Structure
+## Quick Start (Local Development)
 
-```text
-rebirth-os/
-├── docs/
-│   ├── research/          # Phase 1 research, discovery & validation deliverables
-│   └── product/           # Phase 2 RBAC, routes, resource & passport specs
-├── PRODUCT_REQUIREMENTS.md
-├── BUSINESS_MODEL.md
-├── RESEARCH_METHODOLOGY.md
-├── CONTRIBUTING.md
-├── CHANGELOG.md
-└── README.md
+```bash
+npm install
+cp .env.example .env.local
+npm run typecheck
+npm run test
+npm run build
+npm run dev
 ```
 
-*(Application code, Firebase rules/indexes, and test suites will be introduced sequentially starting in Phase 3.)*
+*(For local Firebase Emulator persistence, install Java 11+ and run `firebase emulators:start`. See [FIREBASE_DEPLOYMENT.md](./FIREBASE_DEPLOYMENT.md).)*
 
 ---
 
-## Phase 1 Deliverables
+## Complete Project Documentation Index
 
-| Deliverable | Location | Status |
-| :--- | :--- | :--- |
-| Research Methodology & Interview Guides | [RESEARCH_METHODOLOGY.md](./RESEARCH_METHODOLOGY.md) | Complete (Protocol Ready) |
-| Market Research Report | [docs/research/MARKET_RESEARCH_REPORT.md](./docs/research/MARKET_RESEARCH_REPORT.md) | Secondary Complete; Primary Pending |
-| Competitor Matrix | [docs/research/COMPETITOR_MATRIX.md](./docs/research/COMPETITOR_MATRIX.md) | Secondary Complete |
-| Customer Personas | [docs/research/CUSTOMER_PERSONAS.md](./docs/research/CUSTOMER_PERSONAS.md) | Provisional (Pending Field Validation) |
-| Problem Validation Report | [docs/research/PROBLEM_VALIDATION_REPORT.md](./docs/research/PROBLEM_VALIDATION_REPORT.md) | Pending 33 Field Interviews |
-| Customer Journey Maps | [docs/research/CUSTOMER_JOURNEY_MAPS.md](./docs/research/CUSTOMER_JOURNEY_MAPS.md) | Baseline Mapped (Pending Validation) |
-| Regulatory Considerations Report | [docs/research/REGULATORY_CONSIDERATIONS_REPORT.md](./docs/research/REGULATORY_CONSIDERATIONS_REPORT.md) | Complete (NESREA / EPR / NDPA) |
-| Partner Acquisition Strategy | [docs/research/PARTNER_ACQUISITION_STRATEGY.md](./docs/research/PARTNER_ACQUISITION_STRATEGY.md) | Ready for Pilot Outreach |
-| Market Assumptions Register | [docs/research/MARKET_ASSUMPTIONS_REGISTER.md](./docs/research/MARKET_ASSUMPTIONS_REGISTER.md) | Active Register |
-
-## Phase 2 Deliverables
-
-| Deliverable | Location | Status |
-| :--- | :--- | :--- |
-| Product Requirements Document (PRD) | [PRODUCT_REQUIREMENTS.md](./PRODUCT_REQUIREMENTS.md) | Complete |
-| Business Model & Commercial Architecture | [BUSINESS_MODEL.md](./BUSINESS_MODEL.md) | Complete |
-| RBAC Permission Matrix (10 Roles) | [docs/product/RBAC_PERMISSION_MATRIX.md](./docs/product/RBAC_PERMISSION_MATRIX.md) | Complete |
-| Route Map & Workflow Specification | [docs/product/ROUTE_AND_WORKFLOW_SPEC.md](./docs/product/ROUTE_AND_WORKFLOW_SPEC.md) | Complete |
-| Resource, Assessment & DRP Specification | [docs/product/RESOURCE_AND_PASSPORT_SPEC.md](./docs/product/RESOURCE_AND_PASSPORT_SPEC.md) | Complete |
-
-## Phase 3 Deliverables
-
-| Deliverable | Location | Status |
-| :--- | :--- | :--- |
-| System Architecture | [SYSTEM_ARCHITECTURE.md](./SYSTEM_ARCHITECTURE.md) | Complete |
-| Cloud Firestore Database Schema | [DATABASE_SCHEMA.md](./DATABASE_SCHEMA.md) | Complete |
-| Security Model & Firestore Rules | [SECURITY_MODEL.md](./SECURITY_MODEL.md), [firebase/firestore.rules](./firebase/firestore.rules) | Complete |
-| Testing Strategy & Unit Tests | [TESTING_STRATEGY.md](./TESTING_STRATEGY.md), `tests/unit/` | Complete |
-| Firebase Spark Deployment Guide | [FIREBASE_DEPLOYMENT.md](./FIREBASE_DEPLOYMENT.md), [firebase.json](./firebase.json) | Complete |
-| Modular Monolith Core (`domain`, `validation`, `config`, `infrastructure`) | `src/` | Complete |
+| Document | Purpose |
+| :--- | :--- |
+| [PRODUCT_REQUIREMENTS.md](./PRODUCT_REQUIREMENTS.md) | Master PRD (10 roles, 13 public, 15 authenticated, 10 admin modules, NFRs) |
+| [BUSINESS_MODEL.md](./BUSINESS_MODEL.md) | Target customers, configurable 7-stream revenue model, commercial activation gate |
+| [SYSTEM_ARCHITECTURE.md](./SYSTEM_ARCHITECTURE.md) | Modular monolith layers, Spark-plan guardrails, international architecture |
+| [DATABASE_SCHEMA.md](./DATABASE_SCHEMA.md) | Cloud Firestore collections, subcollections, and composite indexes |
+| [SECURITY_MODEL.md](./SECURITY_MODEL.md) | RBAC, tenant isolation, privilege-escalation prevention, append-only audit rules |
+| [FIREBASE_DEPLOYMENT.md](./FIREBASE_DEPLOYMENT.md) | Firebase Spark deployment sequence and emulator setup |
+| [TESTING_STRATEGY.md](./TESTING_STRATEGY.md) | Unit, component, Firestore Rules, and E2E testing strategy |
+| [RESEARCH_METHODOLOGY.md](./RESEARCH_METHODOLOGY.md) | Phase 1 mixed-method protocol, 33-interview sampling plan, WTP guides |
+| [PILOT_PLAN.md](./PILOT_PLAN.md) | 90-day Lagos/Abuja pilot runbook, targets, and evaluation criteria |
+| [IMPACT_METHODOLOGY.md](./IMPACT_METHODOLOGY.md) | Evidence-tiered weight separation & double-counting prevention (`v1.0.0`) |
+| [CONTRIBUTING.md](./CONTRIBUTING.md) | Engineering standards, commit conventions, quality gates |
+| [CHANGELOG.md](./CHANGELOG.md) | Semantic version history across all 9 phases |
+| `docs/research/*` | 8 Phase 1 market, competitor, persona, regulatory, partner & assumptions reports |
+| `docs/product/*` | RBAC permission matrix, route/workflow spec, resource & DRP spec |
+| `docs/business/*` | [COMMERCIAL_READINESS.md](./docs/business/COMMERCIAL_READINESS.md) & [HULT_PRIZE_PACKAGE.md](./docs/business/HULT_PRIZE_PACKAGE.md) |
 
 ---
 
 ## Evidence & Integrity Policy
 
-REBIRTH OS strictly prohibits fabricating customer counts, interview results, pilot outcomes, verified recycling weights, environmental savings, partner agreements, revenue, regulatory approvals, or AI accuracy figures. All provisional hypotheses and pending primary validation items are explicitly labeled.
+REBIRTH OS strictly prohibits fabricating customer counts, interview results, pilot outcomes, verified recycling weights, environmental savings, partner agreements, revenue, regulatory approvals, or AI accuracy figures.

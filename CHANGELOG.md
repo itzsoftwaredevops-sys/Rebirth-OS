@@ -4,6 +4,13 @@ All notable changes to REBIRTH OS are documented in this file using [Semantic Ve
 
 ## [Unreleased]
 
+### Phase 9 — Pilot, Commercial Readiness & Hult Prize Package (v0.9.0-rc)
+
+- Added `PILOT_PLAN.md` with 90-day Lagos/Abuja pilot targets (explicitly labeled as targets), 12-step operational runbook, and 12-week schedule.
+- Added `docs/business/COMMERCIAL_READINESS.md` covering the Business Model Canvas, Firebase Spark operating cost baseline, unit economics formulas, SOPs, risk register, and international expansion roadmap.
+- Added `docs/business/HULT_PRIZE_PACKAGE.md` with executive summary, live product demo script, timed 4-minute pitch script (`0:00–4:00`), scorecard alignment, and pre-submission human checklist.
+- Updated `README.md` with complete 13-document index and quick-start instructions.
+
 ### Phase 8 — Security, Quality Assurance, Admin Console & Deployment Readiness (v0.9.0-rc)
 
 - Implemented live Platform Administration Console (`src/services/adminService.ts`, `src/features/admin/AdminPages.tsx`) for User Suspension, Organisation Verification, Recovery Partner Verification (1-year expiry), Passport Independent Verification, Marketplace Moderation, and Global Audit History.
