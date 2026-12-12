@@ -32,6 +32,7 @@ import type {
 import { useAuth } from '@/features/auth/AuthContext';
 import { VerificationBadge } from '@/features/passports/PassportComponents';
 import {
+  adminAuditLegacySupportNotes,
   adminListDisputes,
   adminListImpactRecords,
   adminListListings,
@@ -41,6 +42,7 @@ import {
   adminListSupportTickets,
   adminListTransactions,
   adminListUsers,
+  adminMigrateLegacySupportNotes,
   adminModerateListing,
   adminResolveDispute,
   adminReviewImpactRecord,
@@ -805,6 +807,7 @@ export function AdminSupportDisputesPage() {
   const queryClient = useQueryClient();
   const [ticketFilter, setTicketFilter] = useState('ALL');
   const [disputeFilter, setDisputeFilter] = useState('ALL');
+  const [migratingLegacy, setMigratingLegacy] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; message: string } | null>(
     null,
   );
@@ -816,6 +819,10 @@ export function AdminSupportDisputesPage() {
     Record<string, { assignedToUid: string; resolutionReason: string }>
   >({});
 
+  const legacyAuditQuery = useQuery({
+    queryKey: ['admin-legacy-support-audit'],
+    queryFn: () => adminAuditLegacySupportNotes(250),
+  });
   const ticketsQuery = useQuery({
     queryKey: ['admin-support-tickets'],
     queryFn: () => adminListSupportTickets(50),
@@ -824,6 +831,33 @@ export function AdminSupportDisputesPage() {
     queryKey: ['admin-disputes'],
     queryFn: () => adminListDisputes(50),
   });
+
+  const handleMigrateLegacyNotes = async () => {
+    if (!firebaseUser) return;
+    setMigratingLegacy(true);
+    setFeedback(null);
+    try {
+      const res = await adminMigrateLegacySupportNotes(firebaseUser.uid);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin-legacy-support-audit'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin-support-tickets'] }),
+      ]);
+      setFeedback({
+        tone: 'success',
+        message:
+          res.migratedCount === 0
+            ? 'No legacy parent internalNotes fields found.'
+            : `Atomically migrated ${res.migratedCount} legacy ticket(s) into admin-only privateNotes.`,
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'error',
+        message: err instanceof Error ? err.message : 'Legacy support notes migration failed.',
+      });
+    } finally {
+      setMigratingLegacy(false);
+    }
+  };
 
   const handleSaveTicket = async (t: SupportTicket) => {
     if (!firebaseUser) return;
@@ -843,7 +877,10 @@ export function AdminSupportDisputesPage() {
         resolutionSummary: edit.resolutionSummary,
         actorUid: firebaseUser.uid,
       });
-      await queryClient.invalidateQueries({ queryKey: ['admin-support-tickets'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin-support-tickets'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin-legacy-support-audit'] }),
+      ]);
       setFeedback({ tone: 'success', message: `Support ticket ${t.id} updated.` });
     } catch (err) {
       setFeedback({
@@ -897,6 +934,67 @@ export function AdminSupportDisputesPage() {
         </div>
 
         {feedback && <AlertBanner tone={feedback.tone} message={feedback.message} />}
+
+        <Card className="space-y-3 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                F-01 Legacy Support Notes Security Audit
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-600">
+                Verifies whether any support ticket parent document still contains a legacy
+                top-level internalNotes field readable by ticket submitters.
+              </p>
+            </div>
+            {legacyAuditQuery.data && (
+              <Badge tone={legacyAuditQuery.data.legacyTicketIds.length === 0 ? 'emerald' : 'rose'}>
+                {legacyAuditQuery.data.legacyTicketIds.length === 0
+                  ? `0 Legacy Parent Fields (${legacyAuditQuery.data.scannedCount} scanned)`
+                  : `${legacyAuditQuery.data.legacyTicketIds.length} Legacy Ticket(s) Exposed`}
+              </Badge>
+            )}
+          </div>
+          {legacyAuditQuery.isLoading ? (
+            <LoadingState message="Scanning supportTickets for legacy parent internalNotes..." />
+          ) : legacyAuditQuery.isError ? (
+            <AlertBanner
+              tone="error"
+              message="Could not scan supportTickets for legacy internalNotes. Check Firestore permissions."
+            />
+          ) : legacyAuditQuery.data ? (
+            <div className="space-y-2 text-xs text-slate-600">
+              <p>
+                Last checked (UTC): <span className="font-mono">{legacyAuditQuery.data.checkedAt}</span>
+                {legacyAuditQuery.data.truncated ? ' · Scan limit reached (250).' : ''}
+              </p>
+              {legacyAuditQuery.data.legacyTicketIds.length > 0 && (
+                <p className="text-rose-700">
+                  Affected Ticket IDs:{' '}
+                  <span className="font-mono">{legacyAuditQuery.data.legacyTicketIds.join(', ')}</span>
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2 pt-1">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void legacyAuditQuery.refetch()}
+                >
+                  Re-run Read-Only Audit
+                </Button>
+                {legacyAuditQuery.data.legacyTicketIds.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    loading={migratingLegacy}
+                    onClick={() => void handleMigrateLegacyNotes()}
+                  >
+                    Migrate Legacy Notes Atomically
+                  </Button>
+                )}
+              </div>
+            </div>
+          ) : null}
+        </Card>
 
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">

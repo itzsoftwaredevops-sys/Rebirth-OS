@@ -12,7 +12,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:rules": "firebase emulators:exec --only firestore \"npx vitest run --config vitest.rules.config.ts\"",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "deploy:preflight": "node scripts/deploy-preflight.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.0.1",

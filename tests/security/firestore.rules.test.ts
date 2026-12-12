@@ -10,6 +10,7 @@ import {
   collection,
   collectionGroup,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -1354,6 +1355,51 @@ describe('REBIRTH OS Firestore Security Rules (Emulator Suite)', () => {
           notes: 'Forged',
         }),
       );
+
+      // Legacy migration batch: platAdmin atomically moves parent internalNotes into privateNotes/admin and deletes parent field
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), 'supportTickets/t-legacy'), {
+          name: 'Ordinary User',
+          email: 'user@test.local',
+          organisation: null,
+          topic: 'SUPPORT',
+          message: 'Legacy ticket seeded before privateNotes isolation.',
+          userUid: 'ordinary-user',
+          status: 'IN_REVIEW',
+          internalNotes: 'Legacy admin triage note',
+          createdAt: NOW,
+        });
+      });
+
+      const migrateBatch = writeBatch(platAdmin);
+      migrateBatch.set(doc(platAdmin, 'supportTickets/t-legacy/privateNotes/admin'), {
+        notes: 'Legacy admin triage note',
+        updatedByUid: 'plat-admin',
+        updatedAt: NOW,
+        migratedFromParent: true,
+      });
+      migrateBatch.update(doc(platAdmin, 'supportTickets/t-legacy'), {
+        internalNotes: deleteField(),
+        updatedAt: NOW,
+      });
+      migrateBatch.set(doc(platAdmin, 'auditLogs/log-legacy-migrate'), {
+        actorUid: 'plat-admin',
+        organisationId: null,
+        action: 'SUPPORT_TICKETS_LEGACY_NOTES_MIGRATED',
+        targetCollection: 'supportTickets',
+        targetId: 'legacy-internal-notes-migration',
+        metadata: { migratedCount: 1, migratedTicketIds: ['t-legacy'] },
+        createdAt: NOW,
+      });
+      await assertSucceeds(migrateBatch.commit());
+
+      const cleanedLegacySnap = await assertSucceeds(
+        getDoc(doc(ordinary, 'supportTickets/t-legacy')),
+      );
+      expect(Object.prototype.hasOwnProperty.call(cleanedLegacySnap.data() ?? {}, 'internalNotes')).toBe(
+        false,
+      );
+      await assertFails(getDoc(doc(ordinary, 'supportTickets/t-legacy/privateNotes/admin')));
       await assertSucceeds(getDocs(collection(platAdmin, 'disputes')));
       await assertSucceeds(
         updateDoc(doc(platAdmin, 'disputes/dsp-1'), {

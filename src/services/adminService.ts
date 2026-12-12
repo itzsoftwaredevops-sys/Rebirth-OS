@@ -406,6 +406,111 @@ export async function adminReviewImpactRecord(options: {
   await batch.commit();
 }
 
+export interface LegacySupportNotesAuditResult {
+  scannedCount: number;
+  legacyTicketIds: string[];
+  truncated: boolean;
+  checkedAt: string;
+}
+
+export async function adminAuditLegacySupportNotes(
+  maxScan = 250,
+): Promise<LegacySupportNotesAuditResult> {
+  const { db } = getFirebaseServices();
+  const snap = await getDocs(
+    query(collection(db, 'supportTickets'), orderBy('createdAt', 'desc'), limit(maxScan)),
+  );
+  const legacyTicketIds = snap.docs
+    .filter((d) => Object.prototype.hasOwnProperty.call(d.data(), 'internalNotes'))
+    .map((d) => d.id);
+  return {
+    scannedCount: snap.docs.length,
+    legacyTicketIds,
+    truncated: snap.docs.length >= maxScan,
+    checkedAt: new Date().toISOString(),
+  };
+}
+
+export async function adminMigrateLegacySupportNotes(
+  actorUid: string,
+  maxScan = 250,
+): Promise<{
+  migratedCount: number;
+  migratedTicketIds: string[];
+  auditedAt: string;
+}> {
+  const { db } = getFirebaseServices();
+  const now = new Date().toISOString();
+  const snap = await getDocs(
+    query(collection(db, 'supportTickets'), orderBy('createdAt', 'desc'), limit(maxScan)),
+  );
+  const legacyDocs = snap.docs.filter((d) =>
+    Object.prototype.hasOwnProperty.call(d.data(), 'internalNotes'),
+  );
+  if (legacyDocs.length === 0) {
+    return {
+      migratedCount: 0,
+      migratedTicketIds: [],
+      auditedAt: now,
+    };
+  }
+
+  const migratedTicketIds: string[] = [];
+  for (let i = 0; i < legacyDocs.length; i += 100) {
+    const chunk = legacyDocs.slice(i, i + 100);
+    const existingNotes = await Promise.all(
+      chunk.map((d) => getDoc(doc(db, 'supportTickets', d.id, 'privateNotes', 'admin'))),
+    );
+    const batch = writeBatch(db);
+    const chunkIds: string[] = [];
+
+    chunk.forEach((d, idx) => {
+      const rawNote = d.data().internalNotes;
+      const trimmedNote = typeof rawNote === 'string' ? rawNote.trim() : '';
+      const noteRef = doc(db, 'supportTickets', d.id, 'privateNotes', 'admin');
+      if (!existingNotes[idx]?.exists() && trimmedNote.length > 0) {
+        batch.set(noteRef, {
+          notes: trimmedNote,
+          updatedByUid: actorUid,
+          updatedAt: now,
+          migratedFromParent: true,
+        });
+      }
+      batch.update(d.ref, {
+        internalNotes: deleteField(),
+        updatedAt: now,
+      });
+      chunkIds.push(d.id);
+      migratedTicketIds.push(d.id);
+    });
+
+    batch.set(
+      doc(collection(db, 'auditLogs')),
+      buildAuditLogPayload(
+        {
+          actorUid,
+          organisationId: null,
+          action: 'SUPPORT_TICKETS_LEGACY_NOTES_MIGRATED',
+          targetCollection: 'supportTickets',
+          targetId: 'legacy-internal-notes-migration',
+          metadata: {
+            migratedCount: chunkIds.length,
+            migratedTicketIds: chunkIds,
+          },
+        },
+        now,
+      ),
+    );
+    await batch.commit();
+  }
+
+  return {
+    migratedCount: migratedTicketIds.length,
+    migratedTicketIds,
+    auditedAt: now,
+  };
+}
+
 export async function adminListSupportTickets(maxItems = 50): Promise<SupportTicket[]> {
   const { db } = getFirebaseServices();
   const snap = await getDocs(
@@ -414,6 +519,10 @@ export async function adminListSupportTickets(maxItems = 50): Promise<SupportTic
   return Promise.all(
     snap.docs.map(async (d) => {
       const data = d.data() as Omit<SupportTicket, 'id'>;
+      const hasLegacyParentInternalNotes = Object.prototype.hasOwnProperty.call(
+        data,
+        'internalNotes',
+      );
       const noteSnap = await getDoc(doc(db, 'supportTickets', d.id, 'privateNotes', 'admin'));
       const privateNote = noteSnap.exists()
         ? ((noteSnap.data().notes as string | null) ?? null)
@@ -422,6 +531,7 @@ export async function adminListSupportTickets(maxItems = 50): Promise<SupportTic
         id: d.id,
         ...data,
         internalNotes: privateNote,
+        hasLegacyParentInternalNotes,
       };
     }),
   );

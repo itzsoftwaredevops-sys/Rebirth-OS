@@ -50,6 +50,7 @@ export interface SupportTicket {
   status: SupportTicketStatus;
   assignedToUid?: string | null;
   internalNotes?: string | null;
+  hasLegacyParentInternalNotes?: boolean;
   resolutionSummary?: string | null;
   createdAt: string;
   updatedAt?: string;
