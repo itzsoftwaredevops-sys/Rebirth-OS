@@ -1,4 +1,9 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
+import {
+  initializeAppCheck,
+  ReCaptchaV3Provider,
+  type AppCheck,
+} from 'firebase/app-check';
 import { connectAuthEmulator, getAuth, type Auth } from 'firebase/auth';
 import {
   connectFirestoreEmulator,
@@ -8,6 +13,7 @@ import {
 import { getFirebaseEnvConfig } from '@/config/env';
 
 let emulatorsConnected = false;
+let appCheckInstance: AppCheck | null = null;
 
 export function getFirebaseApp(): FirebaseApp {
   const existing = getApps();
@@ -25,8 +31,37 @@ export function getFirebaseApp(): FirebaseApp {
   });
 }
 
-export function getFirebaseServices(): { app: FirebaseApp; auth: Auth; db: Firestore } {
+function initAppCheckBeforeServices(app: FirebaseApp): AppCheck | null {
+  const config = getFirebaseEnvConfig();
+  if (typeof window === 'undefined' || !config.appCheckSiteKey) {
+    return null;
+  }
+  if (appCheckInstance) {
+    return appCheckInstance;
+  }
+
+  // Strictly excluded from production builds via import.meta.env.DEV dead-code elimination
+  if (import.meta.env.DEV && config.enableAppCheckDebug) {
+    (
+      self as typeof self & { FIREBASE_APPCHECK_DEBUG_TOKEN?: boolean | string }
+    ).FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+  }
+
+  appCheckInstance = initializeAppCheck(app, {
+    provider: new ReCaptchaV3Provider(config.appCheckSiteKey),
+    isTokenAutoRefreshEnabled: true,
+  });
+  return appCheckInstance;
+}
+
+export function getFirebaseServices(): {
+  app: FirebaseApp;
+  appCheck: AppCheck | null;
+  auth: Auth;
+  db: Firestore;
+} {
   const app = getFirebaseApp();
+  const appCheck = initAppCheckBeforeServices(app);
   const auth = getAuth(app);
   const db = getFirestore(app);
   const config = getFirebaseEnvConfig();
@@ -37,5 +72,5 @@ export function getFirebaseServices(): { app: FirebaseApp; auth: Auth; db: Fires
     emulatorsConnected = true;
   }
 
-  return { app, auth, db };
+  return { app, appCheck, auth, db };
 }

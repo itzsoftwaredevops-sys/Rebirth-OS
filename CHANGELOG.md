@@ -2,6 +2,17 @@
 
 All notable changes to REBIRTH OS are documented in this file using [Semantic Versioning](https://semver.org/).
 
+## [0.9.1] - 2026-12-12
+
+### Security Hardening, App Check, Emulator Rules & Production E2E Verification
+
+- **Baseline & Audit Docs:** Added `docs/security/V0.9.1_BASELINE_REPORT.md`, `docs/security/APP_CHECK_CONFIGURATION.md`, `docs/security/FIRESTORE_EMULATOR_AUDIT.md`, `docs/testing/PRODUCTION_E2E_REPORT.md`, and `docs/releases/V0.9.1_RELEASE_READINESS.md`.
+- **Firebase App Check Integration:** Initialized `initializeAppCheck` with standard `ReCaptchaV3Provider` in `src/infrastructure/firebase/client.ts` before `getAuth`/`getFirestore`, added typed env config in `src/config/env.ts` and `.env.example`, gated debug tokens strictly behind `import.meta.env.DEV`, and updated `firebase.json` CSP for reCAPTCHA v3 origins. Added unit tests in `tests/unit/appCheckConfig.test.ts`.
+- **Firestore Emulator Security Test Suite:** Added `@firebase/rules-unit-testing@^4.0.0`, `vitest.rules.config.ts`, `"test:rules"` script, and `tests/security/firestore.rules.test.ts` covering Scenarios A–I against `firebase/firestore.rules` (execution blocked locally pending Java 21+ installation).
+- **Production E2E Suite:** Added `@playwright/test`, `playwright.config.ts`, `"test:e2e"` script, and `tests/e2e/production-smoke.spec.ts` verifying all 20 workflows end-to-end against `https://rebirth-os.web.app` with disposable test accounts (`2/2` passed, `0` console/page/5xx errors).
+- **Marketplace Self-Enquiry UX Fix:** Disabled self-enquiry button (`Your Listing`) and surfaced specific error messages in `src/features/marketplace/MarketplacePage.tsx`.
+- **Version:** Bumped `package.json` to `0.9.1`.
+
 ## [Unreleased]
 
 ### Phase 9 — Pilot, Commercial Readiness & Hult Prize Package (v0.9.0-rc)

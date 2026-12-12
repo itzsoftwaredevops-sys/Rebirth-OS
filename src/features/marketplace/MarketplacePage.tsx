@@ -104,8 +104,11 @@ export function MarketplacePage() {
         tone: 'success',
         text: `Enquiry opened for "${listing.title}". Track progress in Orders & Transactions.`,
       });
-    } catch {
-      setFeedback({ tone: 'error', text: 'Could not submit buyer enquiry.' });
+    } catch (err) {
+      setFeedback({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Could not submit buyer enquiry.',
+      });
     }
   };
 
@@ -216,8 +219,13 @@ export function MarketplacePage() {
                   </p>
                   <p className="mt-2 text-sm text-slate-600">{item.description}</p>
                 </div>
-                <Button variant="outline" size="sm" onClick={() => void handleEnquire(item)}>
-                  Submit Enquiry / Offer
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={item.sellerUid === firebaseUser?.uid}
+                  onClick={() => void handleEnquire(item)}
+                >
+                  {item.sellerUid === firebaseUser?.uid ? 'Your Listing' : 'Submit Enquiry / Offer'}
                 </Button>
               </Card>
             ))}

@@ -1,0 +1,766 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  type RulesTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import {
+  collectionGroup,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+
+const PROJECT_ID = 'rebirth-os-rules-test';
+const RULES_PATH = path.resolve(process.cwd(), 'firebase/firestore.rules');
+const NOW = '2026-12-12T00:00:00.000Z';
+
+let testEnv: RulesTestEnvironment;
+
+async function seedSecurityFixtures() {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+
+    // Users across roles & statuses
+    await setDoc(doc(db, 'users/super-admin'), {
+      uid: 'super-admin',
+      displayName: 'Super Admin',
+      email: 'super@test.local',
+      countryCode: 'NG',
+      locale: 'en-NG',
+      platformRole: 'SUPER_ADMIN',
+      status: 'ACTIVE',
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    await setDoc(doc(db, 'users/plat-admin'), {
+      uid: 'plat-admin',
+      displayName: 'Platform Admin',
+      email: 'plat@test.local',
+      countryCode: 'NG',
+      locale: 'en-NG',
+      platformRole: 'PLATFORM_ADMIN',
+      status: 'ACTIVE',
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    await setDoc(doc(db, 'users/orgA-admin'), {
+      uid: 'orgA-admin',
+      displayName: 'Org A Admin',
+      email: 'orga@test.local',
+      countryCode: 'NG',
+      locale: 'en-NG',
+      platformRole: 'USER',
+      status: 'ACTIVE',
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    await setDoc(doc(db, 'users/orgB-admin'), {
+      uid: 'orgB-admin',
+      displayName: 'Org B Admin',
+      email: 'orgb@test.local',
+      countryCode: 'NG',
+      locale: 'en-NG',
+      platformRole: 'USER',
+      status: 'ACTIVE',
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    await setDoc(doc(db, 'users/partner-user'), {
+      uid: 'partner-user',
+      displayName: 'Partner Tech',
+      email: 'partner@test.local',
+      countryCode: 'NG',
+      locale: 'en-NG',
+      platformRole: 'USER',
+      status: 'ACTIVE',
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    await setDoc(doc(db, 'users/ordinary-user'), {
+      uid: 'ordinary-user',
+      displayName: 'Ordinary User',
+      email: 'user@test.local',
+      countryCode: 'NG',
+      locale: 'en-NG',
+      platformRole: 'USER',
+      status: 'ACTIVE',
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    await setDoc(doc(db, 'users/suspended-user'), {
+      uid: 'suspended-user',
+      displayName: 'Suspended User',
+      email: 'susp@test.local',
+      countryCode: 'NG',
+      locale: 'en-NG',
+      platformRole: 'USER',
+      status: 'SUSPENDED',
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    await setDoc(doc(db, 'users/deletion-user'), {
+      uid: 'deletion-user',
+      displayName: 'Deletion User',
+      email: 'del@test.local',
+      countryCode: 'NG',
+      locale: 'en-NG',
+      platformRole: 'USER',
+      status: 'DELETION_REQUESTED',
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+
+    // Organisations & Memberships
+    await setDoc(doc(db, 'organisations/org-a'), {
+      name: 'Org A',
+      legalName: 'Org A Ltd',
+      organisationType: 'SME',
+      countryCode: 'NG',
+      currencyCode: 'NGN',
+      address: 'Ikeja, Lagos',
+      verificationStatus: 'VERIFIED',
+      createdByUid: 'orgA-admin',
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    await setDoc(doc(db, 'organisations/org-a/members/orgA-admin'), {
+      uid: 'orgA-admin',
+      email: 'orga@test.local',
+      displayName: 'Org A Admin',
+      role: 'ORGANIZATION_ADMIN',
+      membershipStatus: 'ACTIVE',
+      joinedAt: NOW,
+      invitedBy: 'orgA-admin',
+    });
+    await setDoc(doc(db, 'organisations/org-a/members/partner-user'), {
+      uid: 'partner-user',
+      email: 'partner@test.local',
+      displayName: 'Partner Tech',
+      role: 'RECOVERY_PARTNER',
+      membershipStatus: 'ACTIVE',
+      joinedAt: NOW,
+      invitedBy: 'orgA-admin',
+    });
+
+    await setDoc(doc(db, 'organisations/org-b'), {
+      name: 'Org B',
+      legalName: 'Org B Ltd',
+      organisationType: 'SME',
+      countryCode: 'NG',
+      currencyCode: 'NGN',
+      address: 'Yaba, Lagos',
+      verificationStatus: 'PENDING',
+      createdByUid: 'orgB-admin',
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    await setDoc(doc(db, 'organisations/org-b/members/orgB-admin'), {
+      uid: 'orgB-admin',
+      email: 'orgb@test.local',
+      displayName: 'Org B Admin',
+      role: 'ORGANIZATION_ADMIN',
+      membershipStatus: 'ACTIVE',
+      joinedAt: NOW,
+      invitedBy: 'orgB-admin',
+    });
+
+    // Resources
+    await setDoc(doc(db, 'resources/res-a'), {
+      ownerUid: 'orgA-admin',
+      organisationId: 'org-a',
+      categoryId: 'computers-laptops',
+      title: 'Org A Laptop',
+      description: 'Sample laptop for rules verification.',
+      condition: 'MINOR_FAULT',
+      quantity: 1,
+      countryCode: 'NG',
+      region: 'Lagos',
+      city: 'Ikeja',
+      recoveryPreference: 'REPAIR',
+      ownershipDeclared: true,
+      lifecycleStatus: 'REGISTERED',
+      visibility: 'PRIVATE_ORG',
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    await setDoc(doc(db, 'resources/res-b'), {
+      ownerUid: 'orgB-admin',
+      organisationId: 'org-b',
+      categoryId: 'monitors',
+      title: 'Org B Monitor',
+      description: 'Confidential Org B monitor.',
+      condition: 'WORKING',
+      quantity: 1,
+      countryCode: 'NG',
+      region: 'Lagos',
+      city: 'Yaba',
+      recoveryPreference: 'REUSE',
+      ownershipDeclared: true,
+      lifecycleStatus: 'REGISTERED',
+      visibility: 'PRIVATE_ORG',
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+
+    // Passports & Public Passports
+    await setDoc(doc(db, 'passports/pass-a'), {
+      resourceId: 'res-a',
+      ownerUid: 'orgA-admin',
+      organisationId: 'org-a',
+      passportNumber: 'REB-NG-2026-000001',
+      resourceTitle: 'Org A Laptop',
+      categoryId: 'computers-laptops',
+      manufacturer: 'Dell',
+      model: 'Latitude 5420',
+      condition: 'MINOR_FAULT',
+      currentStatus: 'REGISTERED',
+      currentCustodianId: 'org-a',
+      verificationLevel: 'RECORDED',
+      finalOutcome: null,
+      publicVisibility: 'PUBLIC',
+      latestEventHash: 'hash1',
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    await setDoc(doc(db, 'passports/pass-a/events/ev-1'), {
+      passportId: 'pass-a',
+      eventType: 'REGISTERED',
+      previousCustodianId: 'org-a',
+      newCustodianId: 'org-a',
+      actorUid: 'orgA-admin',
+      organisationId: 'org-a',
+      timestamp: NOW,
+      location: 'Ikeja, Lagos, NG',
+      evidenceReference: 'private-slip-01',
+      notes: 'Private internal note',
+      verificationLevel: 'RECORDED',
+      previousEventHash: 'GENESIS',
+      eventHash: 'hash1',
+      schemaVersion: '1.0',
+    });
+    await setDoc(doc(db, 'publicPassports/REB-NG-2026-000001'), {
+      passportId: 'pass-a',
+      passportNumber: 'REB-NG-2026-000001',
+      resourceTitle: 'Org A Laptop',
+      categoryId: 'computers-laptops',
+      manufacturer: 'Dell',
+      model: 'Latitude 5420',
+      condition: 'MINOR_FAULT',
+      currentStatus: 'REGISTERED',
+      verificationLevel: 'RECORDED',
+      finalOutcome: null,
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    await setDoc(doc(db, 'publicPassports/REB-NG-2026-000001/events/ev-1'), {
+      eventType: 'REGISTERED',
+      timestamp: NOW,
+      location: 'Ikeja, Lagos, NG',
+      verificationLevel: 'RECORDED',
+      eventHash: 'hash1',
+      previousEventHash: 'GENESIS',
+      schemaVersion: '1.0',
+    });
+
+    // Marketplace Listings & Transactions
+    await setDoc(doc(db, 'listings/lst-pub'), {
+      resourceId: 'res-a',
+      passportId: 'pass-a',
+      sellerUid: 'orgA-admin',
+      organisationId: 'org-a',
+      listingType: 'RESOURCE',
+      categoryId: 'computers-laptops',
+      title: 'Refurbishable Dell Latitude',
+      description: 'Published listing for E2E/rules check.',
+      condition: 'MINOR_FAULT',
+      askingPriceMinor: 5000000,
+      currencyCode: 'NGN',
+      countryCode: 'NG',
+      region: 'Lagos',
+      status: 'PUBLISHED',
+      publishedAt: NOW,
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    await setDoc(doc(db, 'listings/lst-draft'), {
+      resourceId: 'res-a',
+      passportId: 'pass-a',
+      sellerUid: 'orgA-admin',
+      organisationId: 'org-a',
+      listingType: 'RESOURCE',
+      categoryId: 'computers-laptops',
+      title: 'Unpublished Draft',
+      description: 'Draft listing.',
+      condition: 'MINOR_FAULT',
+      askingPriceMinor: 100000,
+      currencyCode: 'NGN',
+      countryCode: 'NG',
+      region: 'Lagos',
+      status: 'DRAFT',
+      publishedAt: null,
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    await setDoc(doc(db, 'transactions/tx-1'), {
+      listingId: 'lst-pub',
+      resourceId: 'res-a',
+      buyerUid: 'ordinary-user',
+      sellerUid: 'orgA-admin',
+      organisationId: 'org-a',
+      transactionStatus: 'AGREED',
+      agreedAmountMinor: 5000000,
+      currencyCode: 'NGN',
+      notes: 'Agreed price',
+      createdAt: NOW,
+      updatedAt: NOW,
+      completedAt: null,
+    });
+
+    // Audit Log & Notification & Invitation
+    await setDoc(doc(db, 'auditLogs/log-1'), {
+      actorUid: 'orgA-admin',
+      organisationId: 'org-a',
+      action: 'RESOURCE_REGISTERED',
+      targetCollection: 'resources',
+      targetId: 'res-a',
+      metadata: {},
+      createdAt: NOW,
+    });
+    await setDoc(doc(db, 'notifications/notif-1'), {
+      recipientUid: 'ordinary-user',
+      title: 'Welcome',
+      message: 'Welcome to REBIRTH OS',
+      category: 'SYSTEM',
+      read: false,
+      createdAt: NOW,
+    });
+    await setDoc(doc(db, 'invitations/inv-1'), {
+      organisationId: 'org-a',
+      organisationName: 'Org A',
+      inviteeEmail: 'user@test.local',
+      role: 'AUDITOR',
+      status: 'PENDING',
+      invitedByUid: 'orgA-admin',
+      createdAt: NOW,
+    });
+  });
+}
+
+describe('REBIRTH OS Firestore Security Rules (Emulator Suite)', () => {
+  beforeAll(async () => {
+    testEnv = await initializeTestEnvironment({
+      projectId: PROJECT_ID,
+      firestore: {
+        rules: fs.readFileSync(RULES_PATH, 'utf8'),
+        host: '127.0.0.1',
+        port: 8080,
+      },
+    });
+  });
+
+  beforeEach(async () => {
+    await testEnv.clearFirestore();
+    await seedSecurityFixtures();
+  });
+
+  afterAll(async () => {
+    await testEnv.cleanup();
+  });
+
+  describe('A. Authentication & Account Status', () => {
+    it('denies unauthenticated private reads and writes', async () => {
+      const unauth = testEnv.unauthenticatedContext().firestore();
+      await assertFails(getDoc(doc(unauth, 'users/ordinary-user')));
+      await assertFails(getDoc(doc(unauth, 'resources/res-a')));
+      await assertFails(getDoc(doc(unauth, 'auditLogs/log-1')));
+      await assertFails(
+        setDoc(doc(unauth, 'resources/res-unauth'), {
+          ownerUid: 'anyone',
+          organisationId: null,
+          ownershipDeclared: true,
+        }),
+      );
+    });
+
+    it('blocks SUSPENDED and DELETION_REQUESTED users from protected writes', async () => {
+      const suspended = testEnv.authenticatedContext('suspended-user').firestore();
+      const deletion = testEnv.authenticatedContext('deletion-user').firestore();
+
+      await assertFails(
+        setDoc(doc(suspended, 'resources/res-s'), {
+          ownerUid: 'suspended-user',
+          organisationId: null,
+          ownershipDeclared: true,
+        }),
+      );
+      await assertFails(
+        setDoc(doc(deletion, 'resources/res-d'), {
+          ownerUid: 'deletion-user',
+          organisationId: null,
+          ownershipDeclared: true,
+        }),
+      );
+    });
+  });
+
+  describe('B. Organisation Isolation', () => {
+    it('prevents Org B from reading or modifying Org A private records', async () => {
+      const orgB = testEnv.authenticatedContext('orgB-admin').firestore();
+      await assertFails(getDoc(doc(orgB, 'organisations/org-a')));
+      await assertFails(getDoc(doc(orgB, 'resources/res-a')));
+      await assertFails(getDoc(doc(orgB, 'passports/pass-a')));
+      await assertFails(getDoc(doc(orgB, 'auditLogs/log-1')));
+      await assertFails(
+        updateDoc(doc(orgB, 'resources/res-a'), { title: 'Tampered by Org B' }),
+      );
+    });
+
+    it('allows collectionGroup(members) queries strictly scoped to own uid', async () => {
+      const orgA = testEnv.authenticatedContext('orgA-admin').firestore();
+      await assertSucceeds(
+        getDocs(
+          query(
+            collectionGroup(orgA, 'members'),
+            where('uid', '==', 'orgA-admin'),
+            where('membershipStatus', '==', 'ACTIVE'),
+          ),
+        ),
+      );
+      await assertFails(
+        getDocs(query(collectionGroup(orgA, 'members'), where('uid', '==', 'orgB-admin'))),
+      );
+    });
+  });
+
+  describe('C. Privilege Escalation', () => {
+    it('prevents ordinary users from self-assigning platformRole or modifying others', async () => {
+      const newUser = testEnv.authenticatedContext('new-user').firestore();
+      await assertFails(
+        setDoc(doc(newUser, 'users/new-user'), {
+          uid: 'new-user',
+          platformRole: 'SUPER_ADMIN',
+          status: 'ACTIVE',
+        }),
+      );
+      await assertSucceeds(
+        setDoc(doc(newUser, 'users/new-user'), {
+          uid: 'new-user',
+          platformRole: 'USER',
+          status: 'ACTIVE',
+        }),
+      );
+
+      const ordinary = testEnv.authenticatedContext('ordinary-user').firestore();
+      await assertFails(
+        updateDoc(doc(ordinary, 'users/ordinary-user'), { platformRole: 'PLATFORM_ADMIN' }),
+      );
+      await assertFails(
+        updateDoc(doc(ordinary, 'users/orgA-admin'), { displayName: 'Hacked' }),
+      );
+    });
+
+    it('prevents PLATFORM_ADMIN from promoting to SUPER_ADMIN, while allowing SUPER_ADMIN', async () => {
+      const platAdmin = testEnv.authenticatedContext('plat-admin').firestore();
+      await assertFails(
+        updateDoc(doc(platAdmin, 'users/ordinary-user'), { platformRole: 'SUPER_ADMIN' }),
+      );
+      await assertSucceeds(
+        updateDoc(doc(platAdmin, 'users/ordinary-user'), { status: 'SUSPENDED' }),
+      );
+
+      const superAdmin = testEnv.authenticatedContext('super-admin').firestore();
+      await assertSucceeds(
+        updateDoc(doc(superAdmin, 'users/ordinary-user'), { platformRole: 'PLATFORM_ADMIN' }),
+      );
+    });
+
+    it('prevents ORGANIZATION_ADMIN from assigning SUPER_ADMIN or PLATFORM_ADMIN in org members', async () => {
+      const orgA = testEnv.authenticatedContext('orgA-admin').firestore();
+      await assertFails(
+        setDoc(doc(orgA, 'organisations/org-a/members/ordinary-user'), {
+          uid: 'ordinary-user',
+          role: 'SUPER_ADMIN',
+          membershipStatus: 'ACTIVE',
+        }),
+      );
+      await assertFails(
+        updateDoc(doc(orgA, 'organisations/org-a/members/partner-user'), {
+          role: 'PLATFORM_ADMIN',
+        }),
+      );
+    });
+  });
+
+  describe('D. Passport Security & Public Whitelisting', () => {
+    it('denies unauthenticated raw passport reads and publicPassports collection scans', async () => {
+      const unauth = testEnv.unauthenticatedContext().firestore();
+      await assertFails(getDoc(doc(unauth, 'passports/pass-a')));
+      await assertFails(getDoc(doc(unauth, 'passports/pass-a/events/ev-1')));
+      await assertFails(getDocs(query(collectionGroup(unauth, 'events'))));
+      await assertSucceeds(getDoc(doc(unauth, 'publicPassports/REB-NG-2026-000001')));
+      await assertSucceeds(
+        getDoc(doc(unauth, 'publicPassports/REB-NG-2026-000001/events/ev-1')),
+      );
+    });
+
+    it('rejects disallowed PII fields on publicPassports writes', async () => {
+      const orgA = testEnv.authenticatedContext('orgA-admin').firestore();
+      await assertFails(
+        setDoc(doc(orgA, 'publicPassports/REB-NG-2026-000001'), {
+          passportId: 'pass-a',
+          passportNumber: 'REB-NG-2026-000001',
+          resourceTitle: 'Org A Laptop',
+          categoryId: 'computers-laptops',
+          manufacturer: 'Dell',
+          model: 'Latitude 5420',
+          condition: 'MINOR_FAULT',
+          currentStatus: 'REGISTERED',
+          verificationLevel: 'RECORDED',
+          finalOutcome: null,
+          createdAt: NOW,
+          updatedAt: NOW,
+          ownerUid: 'orgA-admin',
+        }),
+      );
+    });
+  });
+
+  describe('E. Custody Events & Verification Tiers', () => {
+    it('restricts ATTESTED to partner roles and INDEPENDENTLY_VERIFIED to platform admins', async () => {
+      const orgA = testEnv.authenticatedContext('orgA-admin').firestore();
+      const partner = testEnv.authenticatedContext('partner-user').firestore();
+      const platAdmin = testEnv.authenticatedContext('plat-admin').firestore();
+
+      await assertFails(
+        setDoc(doc(orgA, 'passports/pass-a/events/ev-2'), {
+          passportId: 'pass-a',
+          eventType: 'COLLECTED',
+          actorUid: 'orgA-admin',
+          organisationId: 'org-a',
+          verificationLevel: 'ATTESTED',
+        }),
+      );
+      await assertSucceeds(
+        setDoc(doc(partner, 'passports/pass-a/events/ev-2'), {
+          passportId: 'pass-a',
+          eventType: 'COLLECTED',
+          actorUid: 'partner-user',
+          organisationId: 'org-a',
+          verificationLevel: 'ATTESTED',
+        }),
+      );
+      await assertFails(
+        setDoc(doc(partner, 'passports/pass-a/events/ev-3'), {
+          passportId: 'pass-a',
+          eventType: 'RECOVERED',
+          actorUid: 'partner-user',
+          organisationId: 'org-a',
+          verificationLevel: 'INDEPENDENTLY_VERIFIED',
+        }),
+      );
+      await assertSucceeds(
+        setDoc(doc(platAdmin, 'passports/pass-a/events/ev-3'), {
+          passportId: 'pass-a',
+          eventType: 'RECOVERED',
+          actorUid: 'plat-admin',
+          organisationId: 'org-a',
+          verificationLevel: 'INDEPENDENTLY_VERIFIED',
+        }),
+      );
+      await assertFails(
+        updateDoc(doc(platAdmin, 'passports/pass-a/events/ev-1'), { notes: 'Altered' }),
+      );
+      await assertFails(deleteDoc(doc(platAdmin, 'passports/pass-a/events/ev-1')));
+    });
+  });
+
+  describe('F. Marketplace & Transactions', () => {
+    it('blocks self-transactions, draft/nonexistent listings, negative amounts, and buyer completion', async () => {
+      const seller = testEnv.authenticatedContext('orgA-admin').firestore();
+      const buyer = testEnv.authenticatedContext('ordinary-user').firestore();
+
+      // Self-transaction denied
+      await assertFails(
+        setDoc(doc(seller, 'transactions/tx-self'), {
+          listingId: 'lst-pub',
+          buyerUid: 'orgA-admin',
+          sellerUid: 'orgA-admin',
+          organisationId: 'org-a',
+          transactionStatus: 'IN_NEGOTIATION',
+          agreedAmountMinor: 5000000,
+          currencyCode: 'NGN',
+          createdAt: NOW,
+        }),
+      );
+      // Draft listing denied
+      await assertFails(
+        setDoc(doc(buyer, 'transactions/tx-draft'), {
+          listingId: 'lst-draft',
+          buyerUid: 'ordinary-user',
+          sellerUid: 'orgA-admin',
+          organisationId: 'org-a',
+          transactionStatus: 'IN_NEGOTIATION',
+          agreedAmountMinor: 100000,
+          currencyCode: 'NGN',
+          createdAt: NOW,
+        }),
+      );
+      // Nonexistent listing denied
+      await assertFails(
+        setDoc(doc(buyer, 'transactions/tx-missing'), {
+          listingId: 'lst-does-not-exist',
+          buyerUid: 'ordinary-user',
+          sellerUid: 'orgA-admin',
+          organisationId: 'org-a',
+          transactionStatus: 'IN_NEGOTIATION',
+          agreedAmountMinor: 100000,
+          currencyCode: 'NGN',
+          createdAt: NOW,
+        }),
+      );
+      // Negative amount denied
+      await assertFails(
+        setDoc(doc(buyer, 'transactions/tx-neg'), {
+          listingId: 'lst-pub',
+          buyerUid: 'ordinary-user',
+          sellerUid: 'orgA-admin',
+          organisationId: 'org-a',
+          transactionStatus: 'IN_NEGOTIATION',
+          agreedAmountMinor: -100,
+          currencyCode: 'NGN',
+          createdAt: NOW,
+        }),
+      );
+      // Buyer cannot mark transaction COMPLETED; seller can
+      await assertFails(
+        updateDoc(doc(buyer, 'transactions/tx-1'), { transactionStatus: 'COMPLETED' }),
+      );
+      await assertSucceeds(
+        updateDoc(doc(seller, 'transactions/tx-1'), { transactionStatus: 'COMPLETED' }),
+      );
+    });
+  });
+
+  describe('G. Audit Logs & Notifications', () => {
+    it('prevents audit log forgery/mutation and arbitrary notification creation', async () => {
+      const ordinary = testEnv.authenticatedContext('ordinary-user').firestore();
+      const superAdmin = testEnv.authenticatedContext('super-admin').firestore();
+
+      await assertFails(
+        setDoc(doc(ordinary, 'auditLogs/forged-1'), {
+          actorUid: 'orgA-admin',
+          organisationId: 'org-a',
+          action: 'FORGED',
+          targetCollection: 'resources',
+          targetId: 'res-a',
+          createdAt: NOW,
+        }),
+      );
+      await assertFails(
+        setDoc(doc(ordinary, 'auditLogs/forged-2'), {
+          actorUid: 'ordinary-user',
+          organisationId: 'org-a',
+          action: 'CROSS_TENANT',
+          targetCollection: 'resources',
+          targetId: 'res-a',
+          createdAt: NOW,
+        }),
+      );
+      await assertFails(updateDoc(doc(superAdmin, 'auditLogs/log-1'), { action: 'TAMPER' }));
+      await assertFails(deleteDoc(doc(superAdmin, 'auditLogs/log-1')));
+
+      await assertFails(
+        setDoc(doc(ordinary, 'notifications/spam-1'), {
+          recipientUid: 'orgA-admin',
+          title: 'Spam',
+          message: 'Arbitrary recipient',
+          read: false,
+          createdAt: NOW,
+        }),
+      );
+      await assertFails(
+        updateDoc(doc(ordinary, 'notifications/notif-1'), { title: 'Tampered', read: true }),
+      );
+      await assertSucceeds(updateDoc(doc(ordinary, 'notifications/notif-1'), { read: true }));
+    });
+  });
+
+  describe('H. Support Tickets & Invitations', () => {
+    it('validates support ticket schema and invitation email_verified claim', async () => {
+      const unauth = testEnv.unauthenticatedContext().firestore();
+      await assertFails(
+        setDoc(doc(unauth, 'supportTickets/t-bad'), {
+          name: 'A',
+          email: 'a@b.com',
+          organisation: null,
+          topic: 'SUPPORT',
+          message: 'short',
+          userUid: null,
+          status: 'OPEN',
+          createdAt: NOW,
+        }),
+      );
+      await assertSucceeds(
+        setDoc(doc(unauth, 'supportTickets/t-ok'), {
+          name: 'Pilot User',
+          email: 'pilot@example.com',
+          organisation: null,
+          topic: 'SUPPORT',
+          message: 'Valid enquiry message longer than ten chars.',
+          userUid: null,
+          status: 'OPEN',
+          createdAt: NOW,
+        }),
+      );
+
+      const unverifiedInvitee = testEnv
+        .authenticatedContext('ordinary-user', {
+          email: 'user@test.local',
+          email_verified: false,
+        })
+        .firestore();
+      const verifiedInvitee = testEnv
+        .authenticatedContext('ordinary-user', {
+          email: 'user@test.local',
+          email_verified: true,
+        })
+        .firestore();
+
+      await assertFails(getDoc(doc(unverifiedInvitee, 'invitations/inv-1')));
+      await assertSucceeds(getDoc(doc(verifiedInvitee, 'invitations/inv-1')));
+      await assertFails(
+        updateDoc(doc(verifiedInvitee, 'invitations/inv-1'), { role: 'ORGANIZATION_ADMIN' }),
+      );
+      await assertSucceeds(
+        updateDoc(doc(verifiedInvitee, 'invitations/inv-1'), { status: 'ACCEPTED' }),
+      );
+    });
+  });
+
+  describe('I. Immutable Tenant Ownership Fields', () => {
+    it('rejects attempts to reassign ownerUid, sellerUid, organisationId, or createdAt', async () => {
+      const orgA = testEnv.authenticatedContext('orgA-admin').firestore();
+      await assertFails(
+        updateDoc(doc(orgA, 'resources/res-a'), { organisationId: 'org-b' }),
+      );
+      await assertFails(
+        updateDoc(doc(orgA, 'resources/res-a'), { ownerUid: 'ordinary-user' }),
+      );
+      await assertFails(
+        updateDoc(doc(orgA, 'listings/lst-pub'), { sellerUid: 'ordinary-user' }),
+      );
+      await assertFails(
+        updateDoc(doc(orgA, 'passports/pass-a'), { passportNumber: 'REB-NG-2026-999999' }),
+      );
+    });
+  });
+});

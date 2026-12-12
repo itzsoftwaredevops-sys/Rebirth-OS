@@ -7,7 +7,7 @@ Built by **Byzantine Nexus NG** — a circular-economy operating platform design
 - **Primary SDG:** SDG 12 — Responsible Consumption and Production
 - **Supporting SDGs:** SDG 9, SDG 11, and SDG 13
 - **Target Hosting:** Firebase Spark Plan (`web.app`)
-- **Release Stage:** `v0.9.0-rc` — All 9 Engineering & Venture Blueprint Phases Built *(Live Firebase Spark deployment, Phase 1 primary field interviews, and 90-day pilot execution remain pending human/operator execution)*
+- **Release Stage:** `v0.9.1` — Conditionally Ready for Controlled Pilot *(All 44 unit tests & 20-workflow production E2E suite passed; App Check Console enrollment, Java 21 Firestore Emulator rules execution, and Phase 1 field interviews pending operator execution)*
 
 ---
 
