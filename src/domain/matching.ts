@@ -22,7 +22,10 @@ export interface PartnerMatchResult {
   disqualificationReason?: string;
 }
 
-function isPartnerVerificationValid(partner: RecoveryPartnerProfile, now: Date): boolean {
+export function isPartnerVerificationValid(
+  partner: RecoveryPartnerProfile,
+  now: Date = new Date(),
+): boolean {
   if (partner.verificationStatus !== 'VERIFIED') return false;
   if (!partner.verificationExpiresAt) return true;
   return new Date(partner.verificationExpiresAt).getTime() > now.getTime();

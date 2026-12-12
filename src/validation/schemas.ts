@@ -134,7 +134,6 @@ export const marketplaceListingSchema = z.object({
     'MAJOR_FAULT',
     'NON_FUNCTIONAL',
     'PARTS_ONLY',
-    'HAZARDOUS_DAMAGED',
   ]),
   askingPriceMinor: z.number().int().min(0),
   currencyCode: currencyCodeSchema,

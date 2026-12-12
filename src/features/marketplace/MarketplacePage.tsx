@@ -16,13 +16,14 @@ import {
 import { EEE_CATEGORIES, getCategoryLabel } from '@/config/categories';
 import { COUNTRY_CONFIGURATIONS } from '@/config/countries';
 import { formatMinorCurrency, majorToMinorUnits } from '@/domain/currency';
-import type { ListingType, MarketplaceListing, ResourceCondition } from '@/domain/types';
+import type { ListingType, MarketplaceListing } from '@/domain/types';
 import { useAuth } from '@/features/auth/AuthContext';
 import {
   createMarketplaceListing,
   createTransactionEnquiry,
   listPublishedListings,
 } from '@/services/marketplaceService';
+import type { MarketplaceListingInput } from '@/validation/schemas';
 
 export function MarketplacePage() {
   const { firebaseUser, activeOrgId, profile } = useAuth();
@@ -34,7 +35,7 @@ export function MarketplacePage() {
   const [description, setDescription] = useState('');
   const [listingType, setListingType] = useState<ListingType>('RESOURCE');
   const [categoryId, setCategoryId] = useState(EEE_CATEGORIES[0].id);
-  const [condition, setCondition] = useState<ResourceCondition>('MINOR_FAULT');
+  const [condition, setCondition] = useState<MarketplaceListingInput['condition']>('MINOR_FAULT');
   const [priceMajor, setPriceMajor] = useState('0');
   const [currencyCode, setCurrencyCode] = useState('NGN');
   const [countryCode, setCountryCode] = useState(profile?.countryCode ?? 'NG');
@@ -148,7 +149,11 @@ export function MarketplacePage() {
             </div>
             <div>
               <FieldLabel htmlFor="lst-cond">Condition</FieldLabel>
-              <Select id="lst-cond" value={condition} onChange={(e) => setCondition(e.target.value as ResourceCondition)}>
+              <Select
+                id="lst-cond"
+                value={condition}
+                onChange={(e) => setCondition(e.target.value as MarketplaceListingInput['condition'])}
+              >
                 <option value="WORKING">Working</option>
                 <option value="MINOR_FAULT">Minor Fault</option>
                 <option value="MAJOR_FAULT">Major Fault</option>

@@ -77,6 +77,14 @@ describe('Resource registration Zod schema', () => {
     });
     expect(parsed.success).toBe(false);
   });
+
+  it('allows registering HAZARDOUS_DAMAGED resources for specialist triage', () => {
+    const parsed = resourceRegistrationSchema.safeParse({
+      ...validPayload,
+      condition: 'HAZARDOUS_DAMAGED',
+    });
+    expect(parsed.success).toBe(true);
+  });
 });
 
 describe('Auth, organisation, custody, and marketplace Zod schemas', () => {
@@ -187,6 +195,19 @@ describe('Auth, organisation, custody, and marketplace Zod schemas', () => {
         description: 'Ten corporate laptops verified free of swelling batteries.',
         condition: 'MINOR_FAULT',
         askingPriceMinor: -10,
+        currencyCode: 'NGN',
+        countryCode: 'NG',
+        region: 'Jigawa',
+      }).success,
+    ).toBe(false);
+    expect(
+      marketplaceListingSchema.safeParse({
+        listingType: 'RESOURCE',
+        categoryId: 'computers-laptops',
+        title: 'Hazardous Battery Pack',
+        description: 'Swollen lithium-ion packs must never be listed publicly.',
+        condition: 'HAZARDOUS_DAMAGED',
+        askingPriceMinor: 0,
         currencyCode: 'NGN',
         countryCode: 'NG',
         region: 'Jigawa',

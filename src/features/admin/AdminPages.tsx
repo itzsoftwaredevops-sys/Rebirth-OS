@@ -180,7 +180,11 @@ export function AdminPartnersPage() {
   const [feedback, setFeedback] = useState<string | null>(null);
   const query = useQuery({ queryKey: ['admin-partners'], queryFn: () => adminListPartners(50) });
 
-  const handleVerify = async (id: string, orgId: string, status: 'VERIFIED' | 'REJECTED') => {
+  const handleVerify = async (
+    id: string,
+    orgId: string,
+    status: 'VERIFIED' | 'REJECTED' | 'SUSPENDED',
+  ) => {
     if (!firebaseUser) return;
     await adminSetPartnerVerification(id, orgId, status, firebaseUser.uid);
     await queryClient.invalidateQueries({ queryKey: ['admin-partners'] });
@@ -213,7 +217,15 @@ export function AdminPartnersPage() {
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Badge tone={p.verificationStatus === 'VERIFIED' ? 'emerald' : 'amber'}>
+                  <Badge
+                    tone={
+                      p.verificationStatus === 'VERIFIED'
+                        ? 'emerald'
+                        : p.verificationStatus === 'REJECTED' || p.verificationStatus === 'SUSPENDED'
+                          ? 'rose'
+                          : 'amber'
+                    }
+                  >
                     {p.verificationStatus}
                   </Badge>
                   <Button size="sm" onClick={() => void handleVerify(p.id, p.organisationId, 'VERIFIED')}>
@@ -221,6 +233,9 @@ export function AdminPartnersPage() {
                   </Button>
                   <Button size="sm" variant="outline" onClick={() => void handleVerify(p.id, p.organisationId, 'REJECTED')}>
                     Reject
+                  </Button>
+                  <Button size="sm" variant="danger" onClick={() => void handleVerify(p.id, p.organisationId, 'SUSPENDED')}>
+                    Suspend
                   </Button>
                 </div>
               </div>

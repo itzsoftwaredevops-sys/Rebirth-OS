@@ -6,6 +6,7 @@ import {
   query,
   where,
 } from 'firebase/firestore';
+import { isPartnerVerificationValid } from '@/domain/matching';
 import type { RecoveryPartnerProfile } from '@/domain/types';
 import { getFirebaseServices } from '@/infrastructure/firebase/client';
 import { recordAuditLog } from './auditService';
@@ -19,10 +20,13 @@ export async function listVerifiedPartners(): Promise<RecoveryPartnerProfile[]> 
       limit(50),
     ),
   );
-  return snap.docs.map((d) => ({
-    id: d.id,
-    ...(d.data() as Omit<RecoveryPartnerProfile, 'id'>),
-  }));
+  const now = new Date();
+  return snap.docs
+    .map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<RecoveryPartnerProfile, 'id'>),
+    }))
+    .filter((partner) => isPartnerVerificationValid(partner, now));
 }
 
 export async function submitPartnerApplication(options: {

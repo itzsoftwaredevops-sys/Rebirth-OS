@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { rankRecoveryPartners, scoreRecoveryPartner } from '@/domain/matching';
+import {
+  isPartnerVerificationValid,
+  rankRecoveryPartners,
+  scoreRecoveryPartner,
+} from '@/domain/matching';
 import type { RecoveryPartnerProfile } from '@/domain/types';
 
 const licensedRecycler: RecoveryPartnerProfile = {
@@ -62,6 +66,15 @@ describe('Transparent partner matching engine', () => {
   });
 
   it('excludes pending or expired partners', () => {
+    const expiredShop: RecoveryPartnerProfile = {
+      ...repairShop,
+      id: 'p-expired',
+      verificationExpiresAt: '2026-01-01T00:00:00Z',
+    };
+    expect(isPartnerVerificationValid(repairShop, fixedNow)).toBe(true);
+    expect(isPartnerVerificationValid(unverifiedShop, fixedNow)).toBe(false);
+    expect(isPartnerVerificationValid(expiredShop, fixedNow)).toBe(false);
+
     const res = scoreRecoveryPartner(
       {
         categoryId: 'computers-laptops',

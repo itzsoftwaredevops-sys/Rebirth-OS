@@ -27,6 +27,11 @@ export async function createMarketplaceListing(options: {
   publishImmediately: boolean;
   input: MarketplaceListingInput;
 }): Promise<MarketplaceListing> {
+  if ((options.input.condition as string) === 'HAZARDOUS_DAMAGED') {
+    throw new Error(
+      'Hazardous-damaged assets cannot be listed on the public Circular Marketplace; route directly to a licensed hazardous recovery partner.',
+    );
+  }
   const { db } = getFirebaseServices();
   const now = new Date().toISOString();
   const status: MarketplaceTransactionStatus = options.publishImmediately ? 'PUBLISHED' : 'DRAFT';
