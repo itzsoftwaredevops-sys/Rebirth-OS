@@ -9,6 +9,7 @@ import {
   EmptyState,
   LoadingState,
 } from '@/components/ui/primitives';
+import { formatMinorCurrency } from '@/domain/currency';
 import { useAuth } from '@/features/auth/AuthContext';
 import { VerificationBadge } from '@/features/passports/PassportComponents';
 import {
@@ -16,6 +17,7 @@ import {
   adminListOrganisations,
   adminListPartners,
   adminListPassports,
+  adminListTransactions,
   adminListUsers,
   adminModerateListing,
   adminSetOrganisationVerification,
@@ -85,6 +87,11 @@ export function AdminUsersPage() {
         {feedback && <AlertBanner tone="success" message={feedback} />}
         {query.isLoading ? (
           <LoadingState message="Loading users..." />
+        ) : query.isError ? (
+          <AlertBanner
+            tone="error"
+            message="Failed to load users. Verify Firestore permissions and connection."
+          />
         ) : !query.data?.length ? (
           <EmptyState title="No users found" description="Registered users will appear here." />
         ) : (
@@ -134,6 +141,11 @@ export function AdminOrganisationsPage() {
         {feedback && <AlertBanner tone="success" message={feedback} />}
         {query.isLoading ? (
           <LoadingState message="Loading organisations..." />
+        ) : query.isError ? (
+          <AlertBanner
+            tone="error"
+            message="Failed to load organisations. Verify Firestore permissions and connection."
+          />
         ) : !query.data?.length ? (
           <EmptyState title="No organisations registered" description="Organisations awaiting verification appear here." />
         ) : (
@@ -182,6 +194,11 @@ export function AdminPartnersPage() {
         {feedback && <AlertBanner tone="success" message={feedback} />}
         {query.isLoading ? (
           <LoadingState message="Loading partner applications..." />
+        ) : query.isError ? (
+          <AlertBanner
+            tone="error"
+            message="Failed to load partner records. Verify Firestore permissions and connection."
+          />
         ) : !query.data?.length ? (
           <EmptyState title="No partner applications" description="Partner permit verification requests appear here." />
         ) : (
@@ -235,6 +252,11 @@ export function AdminPassportsPage() {
         {feedback && <AlertBanner tone="success" message={feedback} />}
         {query.isLoading ? (
           <LoadingState message="Loading passports..." />
+        ) : query.isError ? (
+          <AlertBanner
+            tone="error"
+            message="Failed to load passports. Verify Firestore permissions and connection."
+          />
         ) : !query.data?.length ? (
           <EmptyState title="No passports issued" description="Digital Rebirth Passports appear here for evidence review." />
         ) : (
@@ -282,6 +304,11 @@ export function AdminMarketplaceModerationPage() {
         {feedback && <AlertBanner tone="success" message={feedback} />}
         {query.isLoading ? (
           <LoadingState message="Loading listings..." />
+        ) : query.isError ? (
+          <AlertBanner
+            tone="error"
+            message="Failed to load marketplace listings. Check deployed Firestore Security Rules permissions."
+          />
         ) : !query.data?.length ? (
           <EmptyState title="No marketplace listings" description="Listings appear here for moderation." />
         ) : (
@@ -316,6 +343,11 @@ export function AdminAuditPage() {
         <h1 className="text-2xl font-semibold text-slate-900">Global Audit History</h1>
         {query.isLoading ? (
           <LoadingState message="Loading global audit logs..." />
+        ) : query.isError ? (
+          <AlertBanner
+            tone="error"
+            message="Failed to load global audit logs. Verify Firestore permissions and connection."
+          />
         ) : !query.data?.length ? (
           <EmptyState title="No audit logs recorded" description="System-wide append-only audit records appear here." />
         ) : (
@@ -340,6 +372,74 @@ export function AdminAuditPage() {
                 ))}
               </tbody>
             </table>
+          </Card>
+        )}
+      </div>
+    </AdminShellLayout>
+  );
+}
+
+export function AdminTransactionsPage() {
+  const query = useQuery({
+    queryKey: ['admin-transactions'],
+    queryFn: () => adminListTransactions(50),
+  });
+
+  return (
+    <AdminShellLayout>
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900">Transaction Oversight</h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Inspect marketplace enquiries, negotiations, agreed values, and disputed transactions.
+          </p>
+        </div>
+        {query.isLoading ? (
+          <LoadingState message="Loading marketplace transactions..." />
+        ) : query.isError ? (
+          <AlertBanner
+            tone="error"
+            message="Failed to load marketplace transactions. Check deployed Firestore Security Rules permissions."
+          />
+        ) : !query.data?.length ? (
+          <EmptyState
+            title="No marketplace transactions"
+            description="Buyer enquiries and recovery transactions appear here for oversight."
+          />
+        ) : (
+          <Card className="divide-y divide-slate-200 p-0">
+            {query.data.map((tx) => (
+              <div
+                key={tx.id}
+                className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm"
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-semibold text-slate-700">
+                      Listing: {tx.listingId}
+                    </span>
+                    <Badge
+                      tone={
+                        tx.transactionStatus === 'COMPLETED'
+                          ? 'emerald'
+                          : tx.transactionStatus === 'DISPUTED'
+                            ? 'rose'
+                            : 'amber'
+                      }
+                    >
+                      {tx.transactionStatus}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    Offer: {formatMinorCurrency(tx.agreedAmountMinor, tx.currencyCode)} · Buyer:{' '}
+                    <span className="font-mono">{tx.buyerUid}</span> · Seller:{' '}
+                    <span className="font-mono">{tx.sellerUid}</span>
+                  </p>
+                  {tx.notes && <p className="text-xs text-slate-600">{tx.notes}</p>}
+                </div>
+                <div className="text-right font-mono text-xs text-slate-500">{tx.createdAt}</div>
+              </div>
+            ))}
           </Card>
         )}
       </div>

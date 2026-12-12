@@ -1,7 +1,7 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import {
   initializeAppCheck,
-  ReCaptchaV3Provider,
+  ReCaptchaEnterpriseProvider,
   type AppCheck,
 } from 'firebase/app-check';
 import { connectAuthEmulator, getAuth, type Auth } from 'firebase/auth';
@@ -48,7 +48,7 @@ function initAppCheckBeforeServices(app: FirebaseApp): AppCheck | null {
   }
 
   appCheckInstance = initializeAppCheck(app, {
-    provider: new ReCaptchaV3Provider(config.appCheckSiteKey),
+    provider: new ReCaptchaEnterpriseProvider(config.appCheckSiteKey),
     isTokenAutoRefreshEnabled: true,
   });
   return appCheckInstance;

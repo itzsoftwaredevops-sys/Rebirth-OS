@@ -119,6 +119,9 @@ const AdminMarketplaceModerationPage = lazy(() =>
 const AdminAuditPage = lazy(() =>
   import('@/features/admin/AdminPages').then((m) => ({ default: m.AdminAuditPage })),
 );
+const AdminTransactionsPage = lazy(() =>
+  import('@/features/admin/AdminPages').then((m) => ({ default: m.AdminTransactionsPage })),
+);
 const AdminModulePage = lazy(() =>
   import('@/features/admin/AdminPages').then((m) => ({ default: m.AdminModulePage })),
 );
@@ -200,10 +203,7 @@ export function App() {
                 path="/admin/transactions"
                 element={
                   <AdminGuard>
-                    <AdminModulePage
-                      title="Transaction Oversight"
-                      description="Review disputed marketplace transactions and verify completed recovery outcomes."
-                    />
+                    <AdminTransactionsPage />
                   </AdminGuard>
                 }
               />

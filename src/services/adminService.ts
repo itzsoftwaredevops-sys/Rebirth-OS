@@ -12,6 +12,7 @@ import type {
   AccountStatus,
   DigitalRebirthPassport,
   MarketplaceListing,
+  MarketplaceTransaction,
   MarketplaceTransactionStatus,
   Organisation,
   RecoveryPartnerProfile,
@@ -186,4 +187,15 @@ export async function adminModerateListing(
     targetId: listingId,
     metadata: { status },
   });
+}
+
+export async function adminListTransactions(maxItems = 50): Promise<MarketplaceTransaction[]> {
+  const { db } = getFirebaseServices();
+  const snap = await getDocs(
+    query(collection(db, 'transactions'), orderBy('createdAt', 'desc'), limit(maxItems)),
+  );
+  return snap.docs.map((d) => ({
+    id: d.id,
+    ...(d.data() as Omit<MarketplaceTransaction, 'id'>),
+  }));
 }

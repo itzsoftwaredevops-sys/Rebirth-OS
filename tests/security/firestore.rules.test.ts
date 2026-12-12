@@ -7,11 +7,14 @@ import {
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import {
+  collection,
   collectionGroup,
   deleteDoc,
   doc,
   getDoc,
   getDocs,
+  limit,
+  orderBy,
   query,
   setDoc,
   updateDoc,
@@ -761,6 +764,47 @@ describe('REBIRTH OS Firestore Security Rules (Emulator Suite)', () => {
       await assertFails(
         updateDoc(doc(orgA, 'passports/pass-a'), { passportNumber: 'REB-NG-2026-999999' }),
       );
+    });
+  });
+
+  describe('J. Admin Collection Queries & Public Filtering', () => {
+    it('allows SUPER_ADMIN collection-wide queries while denying unfiltered scans by non-admins', async () => {
+      const superAdmin = testEnv.authenticatedContext('super-admin').firestore();
+      const unauth = testEnv.unauthenticatedContext().firestore();
+      const ordinary = testEnv.authenticatedContext('ordinary-user').firestore();
+
+      // SUPER_ADMIN console queries succeed even with mixed PUBLISHED/DRAFT/tenant docs
+      await assertSucceeds(
+        getDocs(query(collection(superAdmin, 'listings'), orderBy('createdAt', 'desc'), limit(50))),
+      );
+      await assertSucceeds(
+        getDocs(query(collection(superAdmin, 'transactions'), orderBy('createdAt', 'desc'), limit(50))),
+      );
+      await assertSucceeds(
+        getDocs(query(collection(superAdmin, 'organisations'), orderBy('createdAt', 'desc'), limit(50))),
+      );
+      await assertSucceeds(
+        getDocs(query(collection(superAdmin, 'partners'), orderBy('createdAt', 'desc'), limit(50))),
+      );
+      await assertSucceeds(
+        getDocs(query(collection(superAdmin, 'passports'), orderBy('createdAt', 'desc'), limit(50))),
+      );
+
+      // Unauthenticated public queries continue working strictly for published/verified docs
+      await assertSucceeds(
+        getDocs(query(collection(unauth, 'listings'), where('status', '==', 'PUBLISHED'))),
+      );
+      await assertSucceeds(
+        getDocs(query(collection(unauth, 'partners'), where('verificationStatus', '==', 'VERIFIED'))),
+      );
+
+      // Unfiltered collection scans remain strictly denied for unauthenticated and ordinary users
+      await assertFails(getDocs(collection(unauth, 'listings')));
+      await assertFails(getDocs(collection(unauth, 'transactions')));
+      await assertFails(getDocs(collection(unauth, 'organisations')));
+      await assertFails(getDocs(collection(unauth, 'passports')));
+      await assertFails(getDocs(collection(ordinary, 'listings')));
+      await assertFails(getDocs(collection(ordinary, 'transactions')));
     });
   });
 });

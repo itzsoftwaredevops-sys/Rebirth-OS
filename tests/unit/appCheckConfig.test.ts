@@ -1,26 +1,38 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getFirebaseEnvConfig } from '@/config/env';
 
 describe('Firebase App Check configuration & CSP', () => {
-  it('defaults appCheckSiteKey to null and disables debug mode in non-explicit envs', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('defaults appCheckSiteKey to null and disables debug mode when env is unset', () => {
+    vi.stubEnv('VITE_FIREBASE_APP_CHECK_SITE_KEY', '');
+    vi.stubEnv('VITE_APP_CHECK_DEBUG_TOKEN', '');
     const cfg = getFirebaseEnvConfig();
     expect(cfg.appCheckSiteKey).toBeNull();
     expect(cfg.enableAppCheckDebug).toBe(false);
   });
 
-  it('guards debug token assignment strictly behind import.meta.env.DEV', () => {
+  it('reads trimmed appCheckSiteKey when configured via environment', () => {
+    vi.stubEnv('VITE_FIREBASE_APP_CHECK_SITE_KEY', '  6LeTestSiteKey123  ');
+    const cfg = getFirebaseEnvConfig();
+    expect(cfg.appCheckSiteKey).toBe('6LeTestSiteKey123');
+  });
+
+  it('uses ReCaptchaEnterpriseProvider and guards debug token strictly behind import.meta.env.DEV', () => {
     const clientSource = fs.readFileSync(
       path.resolve(process.cwd(), 'src/infrastructure/firebase/client.ts'),
       'utf8',
     );
     expect(clientSource).toContain('initializeAppCheck');
-    expect(clientSource).toContain('ReCaptchaV3Provider');
+    expect(clientSource).toContain('ReCaptchaEnterpriseProvider');
     expect(clientSource).toContain('if (import.meta.env.DEV && config.enableAppCheckDebug)');
   });
 
-  it('allows standard reCAPTCHA v3 origins in firebase.json CSP without weakening frame-ancestors or object-src', () => {
+  it('allows Google reCAPTCHA origins in firebase.json CSP without weakening frame-ancestors or object-src', () => {
     const firebaseJson = JSON.parse(
       fs.readFileSync(path.resolve(process.cwd(), 'firebase.json'), 'utf8'),
     ) as {

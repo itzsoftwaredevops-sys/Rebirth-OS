@@ -60,9 +60,9 @@ service cloud.firestore {
 
     function isOwnerOrOrgMember(ownerUid, orgId) {
       return isActiveUser() && (
-        request.auth.uid == ownerUid
+        isPlatformAdmin()
+        || request.auth.uid == ownerUid
         || (orgId != null && isOrgMember(orgId))
-        || isPlatformAdmin()
       );
     }
 
@@ -115,7 +115,7 @@ service cloud.firestore {
 
     // --- Organisations & Memberships ---
     match /organisations/{orgId} {
-      allow read: if isOrgMember(orgId) || isPlatformAdmin();
+      allow read: if isPlatformAdmin() || isOrgMember(orgId);
 
       allow create: if isActiveUser()
         && request.resource.data.createdByUid == request.auth.uid
@@ -131,7 +131,7 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
 
       match /members/{memberUid} {
-        allow read: if isOrgMember(orgId) || (isSignedIn() && request.auth.uid == memberUid) || isPlatformAdmin();
+        allow read: if isPlatformAdmin() || (isSignedIn() && request.auth.uid == memberUid) || isOrgMember(orgId);
 
         // Creator can bootstrap their own ORGANIZATION_ADMIN membership; org admins cannot assign platform roles
         allow create: if isPlatformAdmin()
@@ -337,7 +337,8 @@ service cloud.firestore {
 
     // --- Circular Marketplace Listings ---
     match /listings/{listingId} {
-      allow read: if resource.data.status == 'PUBLISHED'
+      allow read: if isPlatformAdmin()
+        || resource.data.status == 'PUBLISHED'
         || isOwnerOrOrgMember(resource.data.sellerUid, resource.data.organisationId);
 
       allow create: if isActiveUser()
@@ -364,12 +365,11 @@ service cloud.firestore {
 
     // --- Marketplace Transactions ---
     match /transactions/{transactionId} {
-      allow read: if isActiveUser() && (
+      allow read: if isPlatformAdmin() || (isActiveUser() && (
         request.auth.uid == resource.data.buyerUid
         || request.auth.uid == resource.data.sellerUid
         || (resource.data.organisationId != null && isOrgMember(resource.data.organisationId))
-        || isPlatformAdmin()
-      );
+      ));
 
       allow create: if isActiveUser()
         && request.resource.data.buyerUid == request.auth.uid
@@ -406,9 +406,9 @@ service cloud.firestore {
 
     // --- Recovery Partners ---
     match /partners/{partnerId} {
-      allow read: if resource.data.verificationStatus == 'VERIFIED'
-        || (resource.data.organisationId != null && isOrgMember(resource.data.organisationId))
-        || isPlatformAdmin();
+      allow read: if isPlatformAdmin()
+        || resource.data.verificationStatus == 'VERIFIED'
+        || (resource.data.organisationId != null && isOrgMember(resource.data.organisationId));
 
       allow create: if isActiveUser()
         && request.resource.data.verificationStatus == 'PENDING'
