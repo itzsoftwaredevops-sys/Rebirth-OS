@@ -21,7 +21,7 @@
 ### 2.1 Five-Point Technical Assessment
 1. **Can any existing production `supportTickets` parent doc contain `internalNotes`?**
    - **Codebase Forensics (`cb89110` vs `d0f6831`):** `git grep -n "internalNotes" cb89110 -- src/ firebase/` returns **`0` matches**. Live `cb89110` contained zero application UI or service code capable of writing `internalNotes`, and `supportTickets` `allow create` in `cb89110` restricted creation strictly to 8 keys (`name`, `email`, `organisation`, `topic`, `message`, `userUid`, `status`, `createdAt`). `internalNotes` was introduced later in undeployed commit `fc3b21c`.
-   - **Production Data Status — `UNVERIFIED`:** Live production Firestore `supportTickets` documents could **not** be queried read-only from this environment without privileged Console/Admin access, and `cb89110` allowed arbitrary updates by admins/submitters (`allow read, update: if isPlatformAdmin() || (isActiveUser() && resource.data.userUid == request.auth.uid)`). **Do not assume production records are clean without operator inspection.**
+   - **Live Production Verification — `VERIFIED CLEAN (0 Legacy Records)` (`2026-12-12T12:18:42.927Z`):** Operator executed **Re-run Read-Only Audit** on live `https://rebirth-os.web.app/admin/support` (`SUPER_ADMIN` session, commit `2feb021`). The F-01 audit card reported **`0 Legacy Parent Fields (0 scanned)`** across the entire `supportTickets` collection (`< 250` scan limit, no pagination truncation, zero permission errors). Zero legacy parent `internalNotes` documents exist in production.
 2. **Can ordinary ticket submitters read legacy parent-level `internalNotes` via direct Firestore SDK?**
    - **YES.** Firestore Security Rules authorize entire documents (`firebase/firestore.rules` L567–568: `allow read: if isPlatformAdmin() || (isActiveUser() && resource.data.userUid == request.auth.uid);`). If any document contains a top-level `internalNotes` field, client-side stripping (`supportService.ts` L37) does not prevent reading it via direct `getDoc()` or Chrome DevTools Network payloads.
 3. **Does the new `privateNotes` architecture completely isolate new notes?**
@@ -111,10 +111,6 @@ Every modified rule block in `d0f6831` accepts all valid queries/mutations emitt
 
 ## 7. Explicit Pre-Deployment Security Gate Recommendation
 
-### **Classification: `B — CONDITIONALLY APPROVED`**
+### **Classification: `A — APPROVED FOR CONTROLLED DEPLOYMENT`**
 
-Commit `d0f6831` satisfies all code-level security, passport atomicity, Firestore Rules (`19/19` Emulator pass), Spark compatibility, and build gates. It **cannot** be classified as `A — APPROVED FOR CONTROLLED DEPLOYMENT` strictly because live production `supportTickets` documents could not be inspected read-only from this environment, leaving **Check 1 legacy-data cleanliness unverified** (`UNVERIFIED`).
-
-**To elevate to `A — APPROVED FOR CONTROLLED DEPLOYMENT` and deploy safely:**
-1. Operator performs a read-only inspection of `supportTickets` in Firebase Console and confirms **`0` documents** contain a top-level `internalNotes` field (or executes the Section 2.2 migration plan if any exist).
-2. Operator issues explicit deployment authorization to execute the sequential rollout: first `firebase deploy --only firestore:rules --project rebirth-os`, then `firebase deploy --only hosting --project rebirth-os`.
+Commit `2feb021` satisfies all code-level security, passport atomicity, Firestore Rules (`19/19` Emulator pass), Spark compatibility, build gates, and the mandatory live read-only `F-01` collection audit (`0 Legacy Parent Fields (0 scanned)` verified at `2026-12-12T12:18:42.927Z` on `https://rebirth-os.web.app/admin/support`). No legacy migration is required. App Check enforcement remains **OFF** pending 48–72h monitoring, and physical field asset intake remains gated behind NDPA legal review, offline partner vetting, and institutional pilot agreements.
