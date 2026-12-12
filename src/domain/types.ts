@@ -4,6 +4,74 @@ export type AccountStatus = 'ACTIVE' | 'SUSPENDED' | 'DELETION_REQUESTED';
 
 export type VerificationStatus = 'PENDING' | 'VERIFIED' | 'REJECTED' | 'SUSPENDED';
 
+export type PartnerVerificationStatus =
+  | 'DRAFT'
+  | 'SUBMITTED'
+  | 'UNDER_REVIEW'
+  | 'VERIFIED'
+  | 'REJECTED'
+  | 'SUSPENDED'
+  | 'EXPIRED';
+
+export interface PartnerVerificationDecision {
+  fromStatus: PartnerVerificationStatus;
+  toStatus: PartnerVerificationStatus;
+  actorUid: string;
+  reason: string;
+  decidedAt: string;
+}
+
+export type ImpactReviewStatus =
+  | 'PENDING_REVIEW'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'CORRECTION_REQUESTED';
+
+export type ImpactReviewDecision = 'APPROVED' | 'REJECTED' | 'CORRECTION_REQUESTED';
+
+export interface ImpactReviewEntry {
+  decision: ImpactReviewDecision;
+  reviewerUid: string;
+  rationale: string;
+  verifiedWeightGrams: number | null;
+  reviewedAt: string;
+}
+
+export type SupportTicketStatus = 'OPEN' | 'IN_REVIEW' | 'RESOLVED' | 'CLOSED';
+
+export interface SupportTicket {
+  id: string;
+  name: string;
+  email: string;
+  organisation: string | null;
+  topic: string;
+  message: string;
+  userUid: string | null;
+  status: SupportTicketStatus;
+  assignedToUid?: string | null;
+  internalNotes?: string | null;
+  resolutionSummary?: string | null;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export type DisputeStatus = 'OPEN' | 'UNDER_REVIEW' | 'RESOLVED' | 'DISMISSED';
+
+export interface DisputeRecord {
+  id: string;
+  reporterUid: string;
+  organisationId: string | null;
+  transactionId: string;
+  reason: string;
+  status: DisputeStatus;
+  assignedToUid?: string | null;
+  resolutionReason?: string | null;
+  resolvedByUid?: string | null;
+  resolvedAt?: string | null;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export type VerificationLevel = 'RECORDED' | 'ATTESTED' | 'INDEPENDENTLY_VERIFIED';
 
 export type MeasurementSystem = 'METRIC' | 'IMPERIAL';
@@ -258,9 +326,14 @@ export interface RecoveryPartnerProfile {
   handlesHazardous: boolean;
   serviceRegions: string[];
   countryCode: string;
-  verificationStatus: VerificationStatus;
+  verificationStatus: PartnerVerificationStatus | 'PENDING';
   verificationExpiresAt: string | null;
   permitReference: string | null;
+  submittedByUid?: string | null;
+  statusReason?: string | null;
+  lastReviewedByUid?: string | null;
+  lastReviewedAt?: string | null;
+  verificationHistory?: PartnerVerificationDecision[];
   createdAt: string;
   updatedAt: string;
 }
@@ -280,6 +353,11 @@ export interface ImpactRecord {
   evidenceReference: string | null;
   methodologyVersion: string;
   verificationLevel: VerificationLevel;
+  reviewStatus?: ImpactReviewStatus;
+  reviewedByUid?: string | null;
+  reviewedAt?: string | null;
+  reviewRationale?: string | null;
+  reviewHistory?: ImpactReviewEntry[];
   createdAt: string;
 }
 

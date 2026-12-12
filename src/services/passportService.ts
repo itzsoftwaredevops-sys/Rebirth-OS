@@ -1,17 +1,16 @@
 import {
-  addDoc,
   collection,
-  deleteDoc,
   doc,
   getDoc,
   getDocs,
   limit,
   orderBy,
   query,
-  setDoc,
-  updateDoc,
+  runTransaction,
   where,
+  writeBatch,
 } from 'firebase/firestore';
+import { canTransitionLifecycleStatus } from '@/domain/lifecycle';
 import {
   CUSTODY_EVENT_SCHEMA_VERSION,
   GENESIS_EVENT_HASH,
@@ -28,7 +27,20 @@ import type {
 } from '@/domain/types';
 import { getFirebaseServices } from '@/infrastructure/firebase/client';
 import type { CustodyEventFormInput } from '@/validation/schemas';
-import { recordAuditLog } from './auditService';
+import { buildAuditLogPayload } from './auditService';
+
+export class PassportConflictError extends Error {
+  constructor(message = 'Passport record changed concurrently. Refresh and try again.') {
+    super(message);
+    this.name = 'PassportConflictError';
+  }
+}
+
+const VERIFICATION_RANK: Record<VerificationLevel, number> = {
+  RECORDED: 1,
+  ATTESTED: 2,
+  INDEPENDENTLY_VERIFIED: 3,
+};
 
 export interface PublicPassportProjection {
   passportNumber: string;
@@ -141,7 +153,8 @@ export async function issuePassportForResource(
     updatedAt: now,
   };
 
-  const passportRef = await addDoc(collection(db, 'passports'), initialPassportData);
+  const passportRef = doc(collection(db, 'passports'));
+  const eventRef = doc(collection(db, 'passports', passportRef.id, 'events'));
 
   const genesisBase = {
     passportId: passportRef.id,
@@ -162,36 +175,42 @@ export async function issuePassportForResource(
   const genesisHash = await computeCustodyEventHash(genesisBase);
   const genesisEventData = { ...genesisBase, eventHash: genesisHash };
 
-  const eventRef = await addDoc(
-    collection(db, 'passports', passportRef.id, 'events'),
-    genesisEventData,
-  );
-
-  await updateDoc(doc(db, 'passports', passportRef.id), {
-    latestEventHash: genesisHash,
-  });
-
   const issuedPassport: DigitalRebirthPassport = {
     id: passportRef.id,
     ...initialPassportData,
     latestEventHash: genesisHash,
   };
 
-  // Publish zero-PII public projection for QR lookup
-  await setDoc(doc(db, 'publicPassports', passportNumber), buildPublicPassportDoc(issuedPassport));
-  await setDoc(
+  const batch = writeBatch(db);
+  batch.set(passportRef, {
+    ...initialPassportData,
+    latestEventHash: genesisHash,
+  });
+  batch.set(eventRef, genesisEventData);
+  batch.set(
+    doc(db, 'publicPassports', passportNumber),
+    buildPublicPassportDoc(issuedPassport),
+  );
+  batch.set(
     doc(db, 'publicPassports', passportNumber, 'events', eventRef.id),
     buildPublicEventDoc(genesisEventData),
   );
+  batch.set(
+    doc(collection(db, 'auditLogs')),
+    buildAuditLogPayload(
+      {
+        actorUid,
+        organisationId: resource.organisationId,
+        action: 'PASSPORT_ISSUED',
+        targetCollection: 'passports',
+        targetId: passportRef.id,
+        metadata: { passportNumber, resourceId: resource.id },
+      },
+      now,
+    ),
+  );
 
-  await recordAuditLog({
-    actorUid,
-    organisationId: resource.organisationId,
-    action: 'PASSPORT_ISSUED',
-    targetCollection: 'passports',
-    targetId: passportRef.id,
-    metadata: { passportNumber, resourceId: resource.id },
-  });
+  await batch.commit();
 
   return issuedPassport;
 }
@@ -302,81 +321,116 @@ export async function appendCustodyEvent(options: {
   finalOutcome?: RecoveryOutcomeType | null;
 }): Promise<CustodyEvent> {
   const { db } = getFirebaseServices();
-  const now = new Date().toISOString();
+  const passportRef = doc(db, 'passports', options.passport.id);
+  const eventRef = doc(collection(db, 'passports', options.passport.id, 'events'));
+  const auditRef = doc(collection(db, 'auditLogs'));
 
-  const eventBase = {
-    passportId: options.passport.id,
-    eventType: options.input.eventType,
-    previousCustodianId: options.passport.currentCustodianId,
-    newCustodianId: options.input.newCustodianId,
-    actorUid: options.actorUid,
-    organisationId: options.passport.organisationId,
-    timestamp: now,
-    location: options.input.location,
-    evidenceReference: options.input.evidenceReference?.trim() || null,
-    notes: options.input.notes,
-    verificationLevel: options.verificationLevel,
-    previousEventHash: options.passport.latestEventHash,
-    schemaVersion: CUSTODY_EVENT_SCHEMA_VERSION,
-  };
+  return runTransaction(db, async (tx) => {
+    const liveSnap = await tx.get(passportRef);
+    if (!liveSnap.exists()) {
+      throw new Error('Digital Rebirth Passport not found.');
+    }
 
-  const eventHash = await computeCustodyEventHash(eventBase);
-  const eventPayload = { ...eventBase, eventHash };
+    const livePassport = {
+      id: liveSnap.id,
+      ...(liveSnap.data() as Omit<DigitalRebirthPassport, 'id'>),
+    };
 
-  const eventRef = await addDoc(
-    collection(db, 'passports', options.passport.id, 'events'),
-    eventPayload,
-  );
+    if (livePassport.latestEventHash !== options.passport.latestEventHash) {
+      throw new PassportConflictError(
+        'This passport received another custody update while you were editing. Reload and try again.',
+      );
+    }
 
-  const nextStatus = EVENT_TO_LIFECYCLE[options.input.eventType] ?? options.passport.currentStatus;
-  const nextVerificationLevel =
-    options.verificationLevel === 'INDEPENDENTLY_VERIFIED' ||
-    (options.verificationLevel === 'ATTESTED' && options.passport.verificationLevel === 'RECORDED')
-      ? options.verificationLevel
-      : options.passport.verificationLevel;
-  const nextFinalOutcome = options.finalOutcome ?? options.passport.finalOutcome;
+    const nextStatus = EVENT_TO_LIFECYCLE[options.input.eventType] ?? livePassport.currentStatus;
+    if (
+      nextStatus !== livePassport.currentStatus &&
+      !canTransitionLifecycleStatus(livePassport.currentStatus, nextStatus)
+    ) {
+      throw new Error(
+        `Invalid passport lifecycle transition from ${livePassport.currentStatus} to ${nextStatus}.`,
+      );
+    }
 
-  await updateDoc(doc(db, 'passports', options.passport.id), {
-    currentCustodianId: options.input.newCustodianId,
-    currentStatus: nextStatus,
-    verificationLevel: nextVerificationLevel,
-    finalOutcome: nextFinalOutcome,
-    latestEventHash: eventHash,
-    updatedAt: now,
-  });
+    const now = new Date().toISOString();
+    const eventBase = {
+      passportId: livePassport.id,
+      eventType: options.input.eventType,
+      previousCustodianId: livePassport.currentCustodianId,
+      newCustodianId: options.input.newCustodianId,
+      actorUid: options.actorUid,
+      organisationId: livePassport.organisationId,
+      timestamp: now,
+      location: options.input.location,
+      evidenceReference: options.input.evidenceReference?.trim() || null,
+      notes: options.input.notes,
+      verificationLevel: options.verificationLevel,
+      previousEventHash: livePassport.latestEventHash,
+      schemaVersion: CUSTODY_EVENT_SCHEMA_VERSION,
+    };
 
-  if (options.passport.publicVisibility === 'PUBLIC') {
+    const eventHash = await computeCustodyEventHash(eventBase);
+    const eventPayload = { ...eventBase, eventHash };
+
+    const nextVerificationLevel =
+      VERIFICATION_RANK[options.verificationLevel] > VERIFICATION_RANK[livePassport.verificationLevel]
+        ? options.verificationLevel
+        : livePassport.verificationLevel;
+    const nextFinalOutcome = options.finalOutcome ?? livePassport.finalOutcome;
+
     const updatedPassport: DigitalRebirthPassport = {
-      ...options.passport,
+      ...livePassport,
+      currentCustodianId: options.input.newCustodianId,
       currentStatus: nextStatus,
       verificationLevel: nextVerificationLevel,
       finalOutcome: nextFinalOutcome,
       latestEventHash: eventHash,
       updatedAt: now,
     };
-    await setDoc(
-      doc(db, 'publicPassports', options.passport.passportNumber),
-      buildPublicPassportDoc(updatedPassport),
-    );
-    await setDoc(
-      doc(db, 'publicPassports', options.passport.passportNumber, 'events', eventRef.id),
-      buildPublicEventDoc(eventPayload),
-    );
-  }
 
-  await recordAuditLog({
-    actorUid: options.actorUid,
-    organisationId: options.passport.organisationId,
-    action: 'CUSTODY_EVENT_RECORDED',
-    targetCollection: `passports/${options.passport.id}/events`,
-    targetId: eventRef.id,
-    metadata: {
-      eventType: options.input.eventType,
-      verificationLevel: options.verificationLevel,
-    },
+    tx.set(eventRef, eventPayload);
+    tx.update(passportRef, {
+      currentCustodianId: updatedPassport.currentCustodianId,
+      currentStatus: updatedPassport.currentStatus,
+      verificationLevel: updatedPassport.verificationLevel,
+      finalOutcome: updatedPassport.finalOutcome,
+      latestEventHash: updatedPassport.latestEventHash,
+      updatedAt: now,
+    });
+
+    if (livePassport.publicVisibility === 'PUBLIC') {
+      tx.set(
+        doc(db, 'publicPassports', livePassport.passportNumber),
+        buildPublicPassportDoc(updatedPassport),
+      );
+      tx.set(
+        doc(db, 'publicPassports', livePassport.passportNumber, 'events', eventRef.id),
+        buildPublicEventDoc(eventPayload),
+      );
+    }
+
+    tx.set(
+      auditRef,
+      buildAuditLogPayload(
+        {
+          actorUid: options.actorUid,
+          organisationId: livePassport.organisationId,
+          action: 'CUSTODY_EVENT_RECORDED',
+          targetCollection: `passports/${livePassport.id}/events`,
+          targetId: eventRef.id,
+          metadata: {
+            eventType: options.input.eventType,
+            verificationLevel: options.verificationLevel,
+            previousEventHash: livePassport.latestEventHash,
+            eventHash,
+          },
+        },
+        now,
+      ),
+    );
+
+    return { id: eventRef.id, ...eventBase, eventHash };
   });
-
-  return { id: eventRef.id, ...eventBase, eventHash };
 }
 
 export async function togglePassportVisibility(
@@ -384,43 +438,82 @@ export async function togglePassportVisibility(
   actorUid: string,
 ): Promise<'PUBLIC' | 'PRIVATE'> {
   const { db } = getFirebaseServices();
-  const now = new Date().toISOString();
-  const nextVisibility = passport.publicVisibility === 'PUBLIC' ? 'PRIVATE' : 'PUBLIC';
+  const passportRef = doc(db, 'passports', passport.id);
+  const publicRef = doc(db, 'publicPassports', passport.passportNumber);
+  const auditRef = doc(collection(db, 'auditLogs'));
+  const targetVisibility = passport.publicVisibility === 'PUBLIC' ? 'PRIVATE' : 'PUBLIC';
+  const events = targetVisibility === 'PUBLIC' ? await listPassportEvents(passport.id) : [];
 
-  await updateDoc(doc(db, 'passports', passport.id), {
-    publicVisibility: nextVisibility,
-    updatedAt: now,
-  });
-
-  if (nextVisibility === 'PRIVATE') {
-    await deleteDoc(doc(db, 'publicPassports', passport.passportNumber)).catch(() => undefined);
-  } else {
-    const updatedPassport: DigitalRebirthPassport = {
-      ...passport,
-      publicVisibility: 'PUBLIC',
-      updatedAt: now,
-    };
-    await setDoc(
-      doc(db, 'publicPassports', passport.passportNumber),
-      buildPublicPassportDoc(updatedPassport),
-    );
-    const events = await listPassportEvents(passport.id);
-    for (const ev of events) {
-      const evRef = doc(db, 'publicPassports', passport.passportNumber, 'events', ev.id);
-      const existing = await getDoc(evRef);
-      if (!existing.exists()) {
-        await setDoc(evRef, buildPublicEventDoc(ev));
-      }
+  return runTransaction(db, async (tx) => {
+    const liveSnap = await tx.get(passportRef);
+    if (!liveSnap.exists()) {
+      throw new Error('Digital Rebirth Passport not found.');
     }
-  }
 
-  await recordAuditLog({
-    actorUid,
-    organisationId: passport.organisationId,
-    action: 'PASSPORT_VISIBILITY_UPDATED',
-    targetCollection: 'passports',
-    targetId: passport.id,
-    metadata: { publicVisibility: nextVisibility },
+    const livePassport = {
+      id: liveSnap.id,
+      ...(liveSnap.data() as Omit<DigitalRebirthPassport, 'id'>),
+    };
+
+    if (livePassport.publicVisibility !== passport.publicVisibility) {
+      throw new PassportConflictError(
+        'Passport visibility changed concurrently. Refresh and try again.',
+      );
+    }
+
+    const nextVisibility = livePassport.publicVisibility === 'PUBLIC' ? 'PRIVATE' : 'PUBLIC';
+    const existingPublicEvents =
+      nextVisibility === 'PUBLIC'
+        ? await Promise.all(
+            events.map((ev) =>
+              tx.get(doc(db, 'publicPassports', livePassport.passportNumber, 'events', ev.id)),
+            ),
+          )
+        : [];
+    const existingPublicDoc = nextVisibility === 'PRIVATE' ? await tx.get(publicRef) : null;
+
+    const now = new Date().toISOString();
+    tx.update(passportRef, {
+      publicVisibility: nextVisibility,
+      updatedAt: now,
+    });
+
+    if (nextVisibility === 'PRIVATE') {
+      if (existingPublicDoc?.exists()) {
+        tx.delete(publicRef);
+      }
+    } else {
+      const updatedPassport: DigitalRebirthPassport = {
+        ...livePassport,
+        publicVisibility: 'PUBLIC',
+        updatedAt: now,
+      };
+      tx.set(publicRef, buildPublicPassportDoc(updatedPassport));
+      events.forEach((ev, idx) => {
+        if (!existingPublicEvents[idx]?.exists()) {
+          tx.set(
+            doc(db, 'publicPassports', livePassport.passportNumber, 'events', ev.id),
+            buildPublicEventDoc(ev),
+          );
+        }
+      });
+    }
+
+    tx.set(
+      auditRef,
+      buildAuditLogPayload(
+        {
+          actorUid,
+          organisationId: livePassport.organisationId,
+          action: 'PASSPORT_VISIBILITY_UPDATED',
+          targetCollection: 'passports',
+          targetId: livePassport.id,
+          metadata: { publicVisibility: nextVisibility },
+        },
+        now,
+      ),
+    );
+
+    return nextVisibility;
   });
-  return nextVisibility;
 }

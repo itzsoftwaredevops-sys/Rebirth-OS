@@ -14,6 +14,7 @@ import {
   listUserNotifications,
   markNotificationRead,
 } from '@/services/notificationService';
+import { listUserSupportTickets } from '@/services/supportService';
 
 export function NotificationsPage() {
   const { firebaseUser } = useAuth();
@@ -22,6 +23,11 @@ export function NotificationsPage() {
   const query = useQuery({
     queryKey: ['notifications', firebaseUser?.uid],
     queryFn: () => listUserNotifications(firebaseUser!.uid),
+    enabled: Boolean(firebaseUser?.uid),
+  });
+  const ticketsQuery = useQuery({
+    queryKey: ['my-support-tickets', firebaseUser?.uid],
+    queryFn: () => listUserSupportTickets(firebaseUser!.uid),
     enabled: Boolean(firebaseUser?.uid),
   });
 
@@ -64,6 +70,47 @@ export function NotificationsPage() {
             ))}
           </div>
         )}
+
+        <div className="space-y-4">
+          <h2 className="text-lg font-semibold text-slate-900">My Support Tickets</h2>
+          {ticketsQuery.isLoading ? (
+            <LoadingState message="Loading support tickets..." />
+          ) : ticketsQuery.isError ? (
+            <AlertBanner tone="error" message="Could not load support tickets." />
+          ) : !ticketsQuery.data?.length ? (
+            <EmptyState
+              title="No support tickets submitted"
+              description="Tickets you submit via Contact while signed in appear here with live resolution status."
+            />
+          ) : (
+            <div className="space-y-3">
+              {ticketsQuery.data.map((t) => (
+                <Card key={t.id} className="space-y-2 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-900">{t.topic}</span>
+                    <Badge
+                      tone={
+                        t.status === 'RESOLVED' || t.status === 'CLOSED'
+                          ? 'emerald'
+                          : t.status === 'IN_REVIEW'
+                            ? 'sky'
+                            : 'amber'
+                      }
+                    >
+                      {t.status}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-slate-600">{t.message}</p>
+                  {t.resolutionSummary && (
+                    <p className="rounded bg-slate-50 p-2 text-xs text-slate-700">
+                      Resolution Update: {t.resolutionSummary}
+                    </p>
+                  )}
+                </Card>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </AppShellLayout>
   );

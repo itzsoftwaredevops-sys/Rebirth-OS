@@ -19,6 +19,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 
@@ -805,6 +806,258 @@ describe('REBIRTH OS Firestore Security Rules (Emulator Suite)', () => {
       await assertFails(getDocs(collection(unauth, 'passports')));
       await assertFails(getDocs(collection(ordinary, 'listings')));
       await assertFails(getDocs(collection(ordinary, 'transactions')));
+    });
+  });
+
+  describe('K. Atomic Passport Batches & Transaction Rules (getAfter)', () => {
+    it('allows atomic passport+event+publicProjection batch for org owner and rejects unauthorized batch', async () => {
+      const orgA = testEnv.authenticatedContext('orgA-admin').firestore();
+      const orgB = testEnv.authenticatedContext('orgB-admin').firestore();
+
+      const okBatch = writeBatch(orgA);
+      okBatch.set(doc(orgA, 'passports/pass-batch-ok'), {
+        resourceId: 'res-a',
+        ownerUid: 'orgA-admin',
+        organisationId: 'org-a',
+        passportNumber: 'REB-NG-2026-BATCH001',
+        resourceTitle: 'Atomic Laptop',
+        categoryId: 'computers-laptops',
+        manufacturer: 'Dell',
+        model: '5420',
+        condition: 'MINOR_FAULT',
+        currentStatus: 'REGISTERED',
+        currentCustodianId: 'org-a',
+        recoveryPartnerId: null,
+        verificationLevel: 'RECORDED',
+        finalOutcome: null,
+        publicVisibility: 'PUBLIC',
+        latestEventHash: 'hash-1',
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+      okBatch.set(doc(orgA, 'passports/pass-batch-ok/events/ev-1'), {
+        passportId: 'pass-batch-ok',
+        eventType: 'REGISTERED',
+        previousCustodianId: 'org-a',
+        newCustodianId: 'org-a',
+        actorUid: 'orgA-admin',
+        organisationId: 'org-a',
+        timestamp: NOW,
+        location: 'Dutse, Jigawa, NG',
+        evidenceReference: null,
+        notes: 'Atomic genesis.',
+        verificationLevel: 'RECORDED',
+        previousEventHash: 'GENESIS',
+        eventHash: 'hash-1',
+        schemaVersion: '1.0',
+      });
+      okBatch.set(doc(orgA, 'publicPassports/REB-NG-2026-BATCH001'), {
+        passportId: 'pass-batch-ok',
+        passportNumber: 'REB-NG-2026-BATCH001',
+        resourceTitle: 'Atomic Laptop',
+        categoryId: 'computers-laptops',
+        manufacturer: 'Dell',
+        model: '5420',
+        condition: 'MINOR_FAULT',
+        currentStatus: 'REGISTERED',
+        verificationLevel: 'RECORDED',
+        finalOutcome: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+      okBatch.set(doc(orgA, 'publicPassports/REB-NG-2026-BATCH001/events/ev-1'), {
+        eventType: 'REGISTERED',
+        timestamp: NOW,
+        location: 'Dutse, Jigawa, NG',
+        verificationLevel: 'RECORDED',
+        eventHash: 'hash-1',
+        previousEventHash: 'GENESIS',
+        schemaVersion: '1.0',
+      });
+      await assertSucceeds(okBatch.commit());
+
+      // Org B cannot forge an atomic batch targeting org-a's passport
+      const badBatch = writeBatch(orgB);
+      badBatch.set(doc(orgB, 'passports/pass-a/events/ev-rogue'), {
+        passportId: 'pass-a',
+        eventType: 'REGISTERED',
+        actorUid: 'orgB-admin',
+        organisationId: 'org-a',
+        timestamp: NOW,
+        location: 'Dutse, Jigawa, NG',
+        verificationLevel: 'RECORDED',
+        previousEventHash: 'GENESIS',
+        eventHash: 'rogue',
+        schemaVersion: '1.0',
+      });
+      await assertFails(badBatch.commit());
+    });
+  });
+
+  describe('L. Impact Record Review & Self-Approval Prevention', () => {
+    it('prevents ordinary users and self-reviewing admins from approving impact records, while independent admins succeed', async () => {
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await setDoc(doc(db, 'impactRecords/imp-admin-own'), {
+          resourceId: 'res-a',
+          passportId: 'pass-a',
+          actorUid: 'plat-admin',
+          organisationId: null,
+          outcomeType: 'REPAIRED',
+          estimatedWeightGrams: 1000,
+          measuredWeightGrams: 950,
+          verifiedWeightGrams: null,
+          economicValueMinor: 10000,
+          currencyCode: 'NGN',
+          evidenceReference: 'slip-own',
+          methodologyVersion: '1.0.0',
+          verificationLevel: 'RECORDED',
+          reviewStatus: 'PENDING_REVIEW',
+          reviewedByUid: null,
+          createdAt: NOW,
+        });
+        await setDoc(doc(db, 'impactRecords/imp-user-sub'), {
+          resourceId: 'res-a',
+          passportId: 'pass-a',
+          actorUid: 'ordinary-user',
+          organisationId: null,
+          outcomeType: 'REUSED',
+          estimatedWeightGrams: 1200,
+          measuredWeightGrams: 1180,
+          verifiedWeightGrams: null,
+          economicValueMinor: 20000,
+          currencyCode: 'NGN',
+          evidenceReference: 'slip-u',
+          methodologyVersion: '1.0.0',
+          verificationLevel: 'RECORDED',
+          reviewStatus: 'PENDING_REVIEW',
+          reviewedByUid: null,
+          createdAt: NOW,
+        });
+      });
+
+      const ordinary = testEnv.authenticatedContext('ordinary-user').firestore();
+      const platAdmin = testEnv.authenticatedContext('plat-admin').firestore();
+
+      // Ordinary user cannot approve their own impact record or set verifiedWeightGrams on create
+      await assertFails(
+        updateDoc(doc(ordinary, 'impactRecords/imp-user-sub'), {
+          reviewStatus: 'APPROVED',
+          verificationLevel: 'INDEPENDENTLY_VERIFIED',
+          verifiedWeightGrams: 1180,
+        }),
+      );
+
+      // Platform admin cannot self-approve their own impact record
+      await assertFails(
+        updateDoc(doc(platAdmin, 'impactRecords/imp-admin-own'), {
+          reviewStatus: 'APPROVED',
+          verificationLevel: 'INDEPENDENTLY_VERIFIED',
+          reviewedByUid: 'plat-admin',
+          verifiedWeightGrams: 950,
+        }),
+      );
+
+      // Independent platform admin can approve and set verifiedWeightGrams on another user's record
+      await assertSucceeds(
+        updateDoc(doc(platAdmin, 'impactRecords/imp-user-sub'), {
+          reviewStatus: 'APPROVED',
+          verificationLevel: 'INDEPENDENTLY_VERIFIED',
+          reviewedByUid: 'plat-admin',
+          verifiedWeightGrams: 1180,
+        }),
+      );
+    });
+  });
+
+  describe('M. Support Tickets, Disputes & 7-State Partner Verification Rules', () => {
+    it('enforces admin-only support/dispute triage and prevents partner self-approval across 7 states', async () => {
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await setDoc(doc(db, 'supportTickets/t-user'), {
+          name: 'Ordinary User',
+          email: 'user@test.local',
+          organisation: null,
+          topic: 'SUPPORT',
+          message: 'Please check my account deletion status.',
+          userUid: 'ordinary-user',
+          status: 'OPEN',
+          createdAt: NOW,
+        });
+        await setDoc(doc(db, 'disputes/dsp-1'), {
+          reporterUid: 'ordinary-user',
+          organisationId: 'org-a',
+          transactionId: 'tx-1',
+          reason: 'Delayed pickup.',
+          status: 'OPEN',
+          createdAt: NOW,
+        });
+      });
+
+      const ordinary = testEnv.authenticatedContext('ordinary-user').firestore();
+      const orgA = testEnv.authenticatedContext('orgA-admin').firestore();
+      const platAdmin = testEnv.authenticatedContext('plat-admin').firestore();
+
+      // Ordinary user can read their own ticket, but cannot update status or add internalNotes
+      await assertSucceeds(getDoc(doc(ordinary, 'supportTickets/t-user')));
+      await assertFails(
+        updateDoc(doc(ordinary, 'supportTickets/t-user'), {
+          status: 'RESOLVED',
+          internalNotes: 'Self-closed',
+        }),
+      );
+
+      // Platform admin can read & update support tickets and disputes
+      await assertSucceeds(getDocs(collection(platAdmin, 'supportTickets')));
+      await assertSucceeds(
+        updateDoc(doc(platAdmin, 'supportTickets/t-user'), {
+          status: 'RESOLVED',
+          internalNotes: 'Verified offline.',
+          resolutionSummary: 'Resolved by coordinator.',
+        }),
+      );
+      await assertSucceeds(getDocs(collection(platAdmin, 'disputes')));
+      await assertSucceeds(
+        updateDoc(doc(platAdmin, 'disputes/dsp-1'), {
+          status: 'RESOLVED',
+          resolutionReason: 'Rescheduled pickup completed.',
+        }),
+      );
+
+      // Partner 7-state rules: orgA admin can create DRAFT and transition DRAFT -> SUBMITTED, not VERIFIED
+      await assertSucceeds(
+        setDoc(doc(orgA, 'partners/p-orgA'), {
+          organisationId: 'org-a',
+          organisationName: 'Org A',
+          partnerType: 'REPAIR_TECHNICIAN',
+          capabilities: ['computers-laptops'],
+          handlesHazardous: false,
+          serviceRegions: ['Jigawa'],
+          countryCode: 'NG',
+          verificationStatus: 'DRAFT',
+          verificationExpiresAt: null,
+          permitReference: null,
+          createdAt: NOW,
+          updatedAt: NOW,
+        }),
+      );
+      await assertSucceeds(
+        updateDoc(doc(orgA, 'partners/p-orgA'), { verificationStatus: 'SUBMITTED' }),
+      );
+      await assertFails(
+        updateDoc(doc(orgA, 'partners/p-orgA'), { verificationStatus: 'VERIFIED' }),
+      );
+
+      // Platform admin can advance SUBMITTED -> UNDER_REVIEW -> VERIFIED
+      await assertSucceeds(
+        updateDoc(doc(platAdmin, 'partners/p-orgA'), { verificationStatus: 'UNDER_REVIEW' }),
+      );
+      await assertSucceeds(
+        updateDoc(doc(platAdmin, 'partners/p-orgA'), {
+          verificationStatus: 'VERIFIED',
+          verificationExpiresAt: '2027-12-12T00:00:00Z',
+        }),
+      );
     });
   });
 });

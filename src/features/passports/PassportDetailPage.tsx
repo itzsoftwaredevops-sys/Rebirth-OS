@@ -91,8 +91,11 @@ export function PassportDetailPage() {
         tone: 'success',
         text: `Append-only custody event recorded (${level}) and chained with SHA-256.`,
       });
-    } catch {
-      setFeedback({ tone: 'error', text: 'Failed to append custody event.' });
+    } catch (err) {
+      setFeedback({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Failed to append custody event.',
+      });
     }
   };
 
@@ -103,8 +106,11 @@ export function PassportDetailPage() {
       const next = await togglePassportVisibility(passport, firebaseUser.uid);
       await queryClient.invalidateQueries({ queryKey: ['passport', passportId] });
       setFeedback({ tone: 'success', text: `Public passport visibility set to ${next}.` });
-    } catch {
-      setFeedback({ tone: 'error', text: 'Could not update passport visibility.' });
+    } catch (err) {
+      setFeedback({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Could not update passport visibility.',
+      });
     } finally {
       setToggling(false);
     }

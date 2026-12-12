@@ -238,21 +238,22 @@ service cloud.firestore {
         );
 
         // Append-only for ordinary users; ATTESTED restricted to verified/partner roles; INDEPENDENTLY_VERIFIED admin-only
+        // Supports atomic writeBatch/runTransaction creation via getAfter()
         allow create: if isActiveUser()
           && request.resource.data.actorUid == request.auth.uid
           && (
             isPlatformAdmin()
             || (
               canWriteOwnerOrOrg(
-                get(/databases/$(database)/documents/passports/$(passportId)).data.ownerUid,
-                get(/databases/$(database)/documents/passports/$(passportId)).data.organisationId
+                getAfter(/databases/$(database)/documents/passports/$(passportId)).data.ownerUid,
+                getAfter(/databases/$(database)/documents/passports/$(passportId)).data.organisationId
               )
               && (
                 request.resource.data.verificationLevel == 'RECORDED'
                 || (
                   request.resource.data.verificationLevel == 'ATTESTED'
-                  && get(/databases/$(database)/documents/passports/$(passportId)).data.organisationId != null
-                  && isPartnerMember(get(/databases/$(database)/documents/passports/$(passportId)).data.organisationId)
+                  && getAfter(/databases/$(database)/documents/passports/$(passportId)).data.organisationId != null
+                  && isPartnerMember(getAfter(/databases/$(database)/documents/passports/$(passportId)).data.organisationId)
                 )
               )
             )
@@ -283,13 +284,13 @@ service cloud.firestore {
           'updatedAt'
         ])
         && request.resource.data.passportNumber == passportNumber
-        && exists(/databases/$(database)/documents/passports/$(request.resource.data.passportId))
-        && get(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.passportNumber == passportNumber
-        && get(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.publicVisibility == 'PUBLIC'
-        && request.resource.data.verificationLevel == get(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.verificationLevel
+        && existsAfter(/databases/$(database)/documents/passports/$(request.resource.data.passportId))
+        && getAfter(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.passportNumber == passportNumber
+        && getAfter(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.publicVisibility == 'PUBLIC'
+        && request.resource.data.verificationLevel == getAfter(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.verificationLevel
         && canWriteOwnerOrOrg(
-          get(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.ownerUid,
-          get(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.organisationId
+          getAfter(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.ownerUid,
+          getAfter(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.organisationId
         );
 
       allow delete: if isPlatformAdmin()
@@ -315,19 +316,19 @@ service cloud.firestore {
             'previousEventHash',
             'schemaVersion'
           ])
-          && exists(/databases/$(database)/documents/publicPassports/$(passportNumber))
-          && exists(/databases/$(database)/documents/passports/$(get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId))
+          && existsAfter(/databases/$(database)/documents/publicPassports/$(passportNumber))
+          && existsAfter(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId))
           && canWriteOwnerOrOrg(
-            get(/databases/$(database)/documents/passports/$(get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.ownerUid,
-            get(/databases/$(database)/documents/passports/$(get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.organisationId
+            getAfter(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.ownerUid,
+            getAfter(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.organisationId
           )
           && (
             request.resource.data.verificationLevel == 'RECORDED'
             || isPlatformAdmin()
             || (
               request.resource.data.verificationLevel == 'ATTESTED'
-              && get(/databases/$(database)/documents/passports/$(get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.organisationId != null
-              && isPartnerMember(get(/databases/$(database)/documents/passports/$(get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.organisationId)
+              && getAfter(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.organisationId != null
+              && isPartnerMember(getAfter(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.organisationId)
             )
           );
 
@@ -411,14 +412,25 @@ service cloud.firestore {
         || (resource.data.organisationId != null && isOrgMember(resource.data.organisationId));
 
       allow create: if isActiveUser()
-        && request.resource.data.verificationStatus == 'PENDING'
+        && request.resource.data.verificationStatus in ['DRAFT', 'SUBMITTED', 'PENDING']
+        && request.resource.data.verificationExpiresAt == null
         && request.resource.data.organisationId != null
         && isOrgAdmin(request.resource.data.organisationId);
 
-      allow update: if isPlatformAdmin()
+      // No self-approval: an admin belonging to the partner org cannot approve it to VERIFIED
+      allow update: if (
+          isPlatformAdmin()
+          && request.resource.data.organisationId == resource.data.organisationId
+          && (
+            request.resource.data.verificationStatus != 'VERIFIED'
+            || !isOrgMember(resource.data.organisationId)
+          )
+        )
         || (
           isOrgAdmin(resource.data.organisationId)
-          && request.resource.data.verificationStatus == resource.data.verificationStatus
+          && request.resource.data.organisationId == resource.data.organisationId
+          && resource.data.verificationStatus in ['DRAFT', 'REJECTED', 'EXPIRED']
+          && request.resource.data.verificationStatus in ['DRAFT', 'SUBMITTED']
           && request.resource.data.verificationExpiresAt == resource.data.verificationExpiresAt
         );
 
@@ -432,6 +444,8 @@ service cloud.firestore {
       allow create: if isActiveUser()
         && request.resource.data.actorUid == request.auth.uid
         && request.resource.data.verifiedWeightGrams == null
+        && (!('reviewStatus' in request.resource.data) || request.resource.data.reviewStatus == 'PENDING_REVIEW')
+        && (!('reviewedByUid' in request.resource.data) || request.resource.data.reviewedByUid == null)
         && (
           isPlatformAdmin()
           || request.resource.data.verificationLevel == 'RECORDED'
@@ -446,7 +460,19 @@ service cloud.firestore {
           || canWriteOrgData(request.resource.data.organisationId)
         );
 
-      allow update: if isPlatformAdmin();
+      // Only platform admins can review impact records; prevents self-approval of own record
+      allow update: if isPlatformAdmin()
+        && request.resource.data.actorUid == resource.data.actorUid
+        && request.resource.data.resourceId == resource.data.resourceId
+        && request.resource.data.passportId == resource.data.passportId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          !(
+            request.resource.data.reviewStatus == 'APPROVED'
+            || request.resource.data.verificationLevel == 'INDEPENDENTLY_VERIFIED'
+          )
+          || request.auth.uid != resource.data.actorUid
+        );
       allow delete: if isSuperAdmin();
     }
 
@@ -482,11 +508,13 @@ service cloud.firestore {
     }
 
     match /disputes/{disputeId} {
-      allow read: if isActiveUser() && (
-        request.auth.uid == resource.data.reporterUid
-        || (resource.data.organisationId != null && isOrgMember(resource.data.organisationId))
-        || isPlatformAdmin()
-      );
+      allow read: if isPlatformAdmin()
+        || (
+          isActiveUser() && (
+            request.auth.uid == resource.data.reporterUid
+            || (resource.data.organisationId != null && isOrgMember(resource.data.organisationId))
+          )
+        );
       allow create: if isActiveUser()
         && request.resource.data.reporterUid == request.auth.uid
         && request.resource.data.status == 'OPEN'
@@ -516,8 +544,9 @@ service cloud.firestore {
           request.resource.data.userUid == null
           || (isSignedIn() && request.resource.data.userUid == request.auth.uid)
         );
-      allow read, update: if isPlatformAdmin()
+      allow read: if isPlatformAdmin()
         || (isActiveUser() && resource.data.userUid == request.auth.uid);
+      allow update: if isPlatformAdmin();
       allow delete: if isSuperAdmin();
     }
 

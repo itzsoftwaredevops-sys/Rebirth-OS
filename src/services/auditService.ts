@@ -19,17 +19,24 @@ export interface CreateAuditLogInput {
   metadata?: Record<string, unknown>;
 }
 
-export async function recordAuditLog(input: CreateAuditLogInput): Promise<void> {
-  const { db } = getFirebaseServices();
-  await addDoc(collection(db, 'auditLogs'), {
+export function buildAuditLogPayload(
+  input: CreateAuditLogInput,
+  createdAt = new Date().toISOString(),
+): Omit<AuditLogEntry, 'id'> {
+  return {
     actorUid: input.actorUid,
     organisationId: input.organisationId,
     action: input.action,
     targetCollection: input.targetCollection,
     targetId: input.targetId,
     metadata: input.metadata ?? {},
-    createdAt: new Date().toISOString(),
-  });
+    createdAt,
+  };
+}
+
+export async function recordAuditLog(input: CreateAuditLogInput): Promise<void> {
+  const { db } = getFirebaseServices();
+  await addDoc(collection(db, 'auditLogs'), buildAuditLogPayload(input));
 }
 
 export async function listAuditLogs(options: {

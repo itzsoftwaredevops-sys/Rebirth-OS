@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   canTransitionLifecycleStatus,
+  canTransitionPartnerStatus,
   canTransitionTransactionStatus,
   isTerminalLifecycleStatus,
+  normalizePartnerVerificationStatus,
 } from '@/domain/lifecycle';
 
 describe('Resource lifecycle state machine', () => {
@@ -45,5 +47,24 @@ describe('Marketplace transaction state machine', () => {
     expect(canTransitionTransactionStatus('DRAFT', 'COMPLETED')).toBe(false);
     expect(canTransitionTransactionStatus('PUBLISHED', 'COMPLETED')).toBe(false);
     expect(canTransitionTransactionStatus('COMPLETED', 'DISPUTED')).toBe(false);
+  });
+});
+
+describe('Seven-state recovery partner verification lifecycle', () => {
+  it('supports DRAFT -> SUBMITTED -> UNDER_REVIEW -> VERIFIED / REJECTED -> SUSPENDED / EXPIRED', () => {
+    expect(canTransitionPartnerStatus('DRAFT', 'SUBMITTED')).toBe(true);
+    expect(canTransitionPartnerStatus('SUBMITTED', 'UNDER_REVIEW')).toBe(true);
+    expect(canTransitionPartnerStatus('UNDER_REVIEW', 'VERIFIED')).toBe(true);
+    expect(canTransitionPartnerStatus('VERIFIED', 'SUSPENDED')).toBe(true);
+    expect(canTransitionPartnerStatus('VERIFIED', 'EXPIRED')).toBe(true);
+    expect(canTransitionPartnerStatus('SUSPENDED', 'UNDER_REVIEW')).toBe(true);
+    expect(canTransitionPartnerStatus('EXPIRED', 'SUBMITTED')).toBe(true);
+  });
+
+  it('prevents skipping review stages or direct DRAFT -> VERIFIED self-promotion', () => {
+    expect(canTransitionPartnerStatus('DRAFT', 'VERIFIED')).toBe(false);
+    expect(canTransitionPartnerStatus('SUBMITTED', 'VERIFIED')).toBe(false);
+    expect(canTransitionPartnerStatus('REJECTED', 'VERIFIED')).toBe(false);
+    expect(normalizePartnerVerificationStatus('PENDING')).toBe('SUBMITTED');
   });
 });

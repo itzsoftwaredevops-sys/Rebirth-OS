@@ -44,6 +44,11 @@ export async function createImpactRecord(input: CreateImpactRecordInput): Promis
     evidenceReference: input.evidenceReference?.trim() || null,
     methodologyVersion: IMPACT_METHODOLOGY_VERSION,
     verificationLevel: input.verificationLevel,
+    reviewStatus: 'PENDING_REVIEW',
+    reviewedByUid: null,
+    reviewedAt: null,
+    reviewRationale: null,
+    reviewHistory: [],
     createdAt: now,
   };
 

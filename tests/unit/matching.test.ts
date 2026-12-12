@@ -65,15 +65,34 @@ describe('Transparent partner matching engine', () => {
     expect(res.disqualificationReason).toContain('hazardous');
   });
 
-  it('excludes pending or expired partners', () => {
+  it('excludes draft, under-review, suspended, or expired partners', () => {
     const expiredShop: RecoveryPartnerProfile = {
       ...repairShop,
       id: 'p-expired',
       verificationExpiresAt: '2026-01-01T00:00:00Z',
     };
+    const draftShop: RecoveryPartnerProfile = {
+      ...repairShop,
+      id: 'p-draft',
+      verificationStatus: 'DRAFT',
+    };
+    const underReviewShop: RecoveryPartnerProfile = {
+      ...repairShop,
+      id: 'p-review',
+      verificationStatus: 'UNDER_REVIEW',
+    };
+    const suspendedShop: RecoveryPartnerProfile = {
+      ...repairShop,
+      id: 'p-suspended',
+      verificationStatus: 'SUSPENDED',
+    };
+
     expect(isPartnerVerificationValid(repairShop, fixedNow)).toBe(true);
     expect(isPartnerVerificationValid(unverifiedShop, fixedNow)).toBe(false);
     expect(isPartnerVerificationValid(expiredShop, fixedNow)).toBe(false);
+    expect(isPartnerVerificationValid(draftShop, fixedNow)).toBe(false);
+    expect(isPartnerVerificationValid(underReviewShop, fixedNow)).toBe(false);
+    expect(isPartnerVerificationValid(suspendedShop, fixedNow)).toBe(false);
 
     const res = scoreRecoveryPartner(
       {

@@ -1,4 +1,8 @@
-import type { MarketplaceTransactionStatus, ResourceLifecycleStatus } from './types';
+import type {
+  MarketplaceTransactionStatus,
+  PartnerVerificationStatus,
+  ResourceLifecycleStatus,
+} from './types';
 
 export const RESOURCE_LIFECYCLE_TRANSITIONS: Record<
   ResourceLifecycleStatus,
@@ -64,4 +68,31 @@ export function canTransitionTransactionStatus(
   to: MarketplaceTransactionStatus,
 ): boolean {
   return TRANSACTION_STATUS_TRANSITIONS[from].includes(to);
+}
+
+export const PARTNER_VERIFICATION_TRANSITIONS: Record<
+  PartnerVerificationStatus,
+  readonly PartnerVerificationStatus[]
+> = {
+  DRAFT: ['SUBMITTED'],
+  SUBMITTED: ['UNDER_REVIEW', 'REJECTED'],
+  UNDER_REVIEW: ['VERIFIED', 'REJECTED'],
+  VERIFIED: ['SUSPENDED', 'EXPIRED', 'UNDER_REVIEW'],
+  REJECTED: ['SUBMITTED', 'UNDER_REVIEW'],
+  SUSPENDED: ['UNDER_REVIEW', 'REJECTED'],
+  EXPIRED: ['SUBMITTED', 'UNDER_REVIEW'],
+};
+
+export function normalizePartnerVerificationStatus(
+  status: PartnerVerificationStatus | 'PENDING',
+): PartnerVerificationStatus {
+  return status === 'PENDING' ? 'SUBMITTED' : status;
+}
+
+export function canTransitionPartnerStatus(
+  from: PartnerVerificationStatus | 'PENDING',
+  to: PartnerVerificationStatus,
+): boolean {
+  const normalized = normalizePartnerVerificationStatus(from);
+  return PARTNER_VERIFICATION_TRANSITIONS[normalized].includes(to);
 }

@@ -122,6 +122,12 @@ const AdminAuditPage = lazy(() =>
 const AdminTransactionsPage = lazy(() =>
   import('@/features/admin/AdminPages').then((m) => ({ default: m.AdminTransactionsPage })),
 );
+const AdminImpactReviewPage = lazy(() =>
+  import('@/features/admin/AdminPages').then((m) => ({ default: m.AdminImpactReviewPage })),
+);
+const AdminSupportDisputesPage = lazy(() =>
+  import('@/features/admin/AdminPages').then((m) => ({ default: m.AdminSupportDisputesPage })),
+);
 const AdminModulePage = lazy(() =>
   import('@/features/admin/AdminPages').then((m) => ({ default: m.AdminModulePage })),
 );
@@ -198,6 +204,8 @@ export function App() {
               <Route path="/admin/partners" element={<AdminGuard><AdminPartnersPage /></AdminGuard>} />
               <Route path="/admin/marketplace" element={<AdminGuard><AdminMarketplaceModerationPage /></AdminGuard>} />
               <Route path="/admin/passports" element={<AdminGuard><AdminPassportsPage /></AdminGuard>} />
+              <Route path="/admin/impact" element={<AdminGuard><AdminImpactReviewPage /></AdminGuard>} />
+              <Route path="/admin/support" element={<AdminGuard><AdminSupportDisputesPage /></AdminGuard>} />
               <Route path="/admin/audit" element={<AdminGuard><AdminAuditPage /></AdminGuard>} />
               <Route
                 path="/admin/transactions"

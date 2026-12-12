@@ -83,3 +83,5 @@
 ## 12. Formal Phase 1 Classification
 ### **`CONDITIONALLY COMPLETE — OPERATOR ACTIONS REQUIRED`**
 Phase 1 documentation, capability audit, safety guardrails, and all offline deterministic checks (`typecheck`, `50/50` unit tests, `15/15` Firestore Emulator rules tests, Vite `build`) are complete; progression to field onboarding remains conditioned on online audit/smoke re-verification, external NDPA 2023 legal review, physical partner vetting, App Check enforcement, and explicit Phase 2 deploy approval.
+
+> **Phase 2 Follow-Up Note (`2026-12-12T08:55:58Z`):** All P1 engineering remediation gaps identified in Phase 1 (`G-01`, `G-02`, `G-03` operational runbook, `G-05`, `G-06`) and online re-verification (`npm audit --omit=dev` = `0 vulnerabilities`, live Playwright smoke test `1/1` passed) have now been completed in [PHASE_2_COMPLETION_REPORT.md](./PHASE_2_COMPLETION_REPORT.md). Live production deployment (`firestore:rules` + `hosting`) and external NDPA/partner/App Check operator actions remain pending operator approval.

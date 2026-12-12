@@ -45,6 +45,28 @@ describe('Impact aggregation & double-counting prevention', () => {
     expect(summary.totalEstimatedWeightGrams).toBe(1500);
     expect(summary.totalMeasuredWeightGrams).toBe(1450);
     expect(summary.totalVerifiedWeightGrams).toBe(0);
+    expect(summary.pendingReviewCount).toBe(1);
+  });
+
+  it('excludes REJECTED impact records from recovery totals while tracking rejectedRecordCount', () => {
+    const rejected: ImpactRecord = {
+      ...baseRecord,
+      id: 'imp-rejected',
+      resourceId: 'res-rejected',
+      reviewStatus: 'REJECTED',
+      reviewRationale: 'Duplicate or unsupported weighbridge claim.',
+    };
+    const correction: ImpactRecord = {
+      ...baseRecord,
+      id: 'imp-corr',
+      resourceId: 'res-corr',
+      reviewStatus: 'CORRECTION_REQUESTED',
+    };
+    const summary = aggregateImpactRecords([baseRecord, rejected, correction]);
+    expect(summary.totalDocumentedOutcomes).toBe(2);
+    expect(summary.rejectedRecordCount).toBe(1);
+    expect(summary.correctionRequestedCount).toBe(1);
+    expect(summary.pendingReviewCount).toBe(1);
   });
 });
 

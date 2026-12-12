@@ -2,9 +2,11 @@ import type { ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import {
   Building2,
+  ClipboardCheck,
   FileSearch,
   Handshake,
   LayoutDashboard,
+  LifeBuoy,
   QrCode,
   Settings,
   Shield,
@@ -21,6 +23,8 @@ const ADMIN_NAV = [
   { to: '/admin/partners', label: 'Partner Verification', icon: Handshake },
   { to: '/admin/marketplace', label: 'Marketplace Moderation', icon: Store },
   { to: '/admin/passports', label: 'Passport Review', icon: QrCode },
+  { to: '/admin/impact', label: 'Impact Review', icon: ClipboardCheck },
+  { to: '/admin/support', label: 'Support & Disputes', icon: LifeBuoy },
   { to: '/admin/transactions', label: 'Transaction Oversight', icon: ShoppingBag },
   { to: '/admin/audit', label: 'Global Audit History', icon: FileSearch },
   { to: '/admin/config', label: 'Platform Config', icon: Settings },

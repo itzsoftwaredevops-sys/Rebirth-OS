@@ -7,20 +7,32 @@ import {
   orderBy,
   query,
   updateDoc,
+  writeBatch,
 } from 'firebase/firestore';
+import {
+  canTransitionPartnerStatus,
+  normalizePartnerVerificationStatus,
+} from '@/domain/lifecycle';
 import type {
   AccountStatus,
   DigitalRebirthPassport,
+  DisputeRecord,
+  DisputeStatus,
+  ImpactRecord,
+  ImpactReviewDecision,
   MarketplaceListing,
   MarketplaceTransaction,
   MarketplaceTransactionStatus,
   Organisation,
+  PartnerVerificationStatus,
   RecoveryPartnerProfile,
+  SupportTicket,
+  SupportTicketStatus,
   UserProfile,
   VerificationStatus,
 } from '@/domain/types';
 import { getFirebaseServices } from '@/infrastructure/firebase/client';
-import { recordAuditLog } from './auditService';
+import { buildAuditLogPayload, recordAuditLog } from './auditService';
 
 export async function adminListUsers(maxItems = 50): Promise<UserProfile[]> {
   const { db } = getFirebaseServices();
@@ -96,22 +108,95 @@ export async function adminSetPartnerVerification(
   actorUid: string,
 ): Promise<void> {
   const { db } = getFirebaseServices();
+  const snap = await getDoc(doc(db, 'partners', partnerId));
+  if (!snap.exists()) {
+    throw new Error('Recovery partner record not found.');
+  }
+  const partner = { id: snap.id, ...(snap.data() as Omit<RecoveryPartnerProfile, 'id'>) };
+  const targetStatus: PartnerVerificationStatus =
+    verificationStatus === 'PENDING' ? 'SUBMITTED' : verificationStatus;
+
+  await adminTransitionPartnerStatus({
+    partner: { ...partner, organisationId },
+    nextStatus: targetStatus,
+    actorUid,
+    reason:
+      targetStatus === 'REJECTED' || targetStatus === 'SUSPENDED'
+        ? `Administrator set partner status to ${targetStatus}.`
+        : 'Administrative review action.',
+  });
+}
+
+export async function adminTransitionPartnerStatus(options: {
+  partner: RecoveryPartnerProfile;
+  nextStatus: PartnerVerificationStatus;
+  actorUid: string;
+  reason: string;
+}): Promise<void> {
+  const current = normalizePartnerVerificationStatus(options.partner.verificationStatus);
+  if (!canTransitionPartnerStatus(current, options.nextStatus)) {
+    throw new Error(`Invalid partner verification transition from ${current} to ${options.nextStatus}.`);
+  }
+
+  const trimmedReason = options.reason.trim();
+  if (
+    (options.nextStatus === 'REJECTED' || options.nextStatus === 'SUSPENDED') &&
+    trimmedReason.length < 5
+  ) {
+    throw new Error('Provide a clear reason (at least 5 characters) when rejecting or suspending a partner.');
+  }
+  if (options.nextStatus === 'VERIFIED' && options.partner.submittedByUid === options.actorUid) {
+    throw new Error('Administrators cannot approve partner applications they submitted themselves.');
+  }
+
+  const { db } = getFirebaseServices();
+  const now = new Date().toISOString();
   const oneYearLater = new Date();
   oneYearLater.setUTCFullYear(oneYearLater.getUTCFullYear() + 1);
 
-  await updateDoc(doc(db, 'partners', partnerId), {
-    verificationStatus,
-    verificationExpiresAt: verificationStatus === 'VERIFIED' ? oneYearLater.toISOString() : null,
-    updatedAt: new Date().toISOString(),
+  const nextExpiry =
+    options.nextStatus === 'VERIFIED'
+      ? oneYearLater.toISOString()
+      : options.nextStatus === 'EXPIRED' || options.nextStatus === 'REJECTED'
+        ? null
+        : options.partner.verificationExpiresAt;
+
+  const history = [
+    ...(options.partner.verificationHistory ?? []),
+    {
+      fromStatus: current,
+      toStatus: options.nextStatus,
+      actorUid: options.actorUid,
+      reason: trimmedReason || `Transitioned to ${options.nextStatus}.`,
+      decidedAt: now,
+    },
+  ];
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'partners', options.partner.id), {
+    verificationStatus: options.nextStatus,
+    verificationExpiresAt: nextExpiry,
+    statusReason: trimmedReason || null,
+    lastReviewedByUid: options.actorUid,
+    lastReviewedAt: now,
+    verificationHistory: history,
+    updatedAt: now,
   });
-  await recordAuditLog({
-    actorUid,
-    organisationId,
-    action: 'PARTNER_VERIFICATION_UPDATED',
-    targetCollection: 'partners',
-    targetId: partnerId,
-    metadata: { verificationStatus },
-  });
+  batch.set(
+    doc(collection(db, 'auditLogs')),
+    buildAuditLogPayload(
+      {
+        actorUid: options.actorUid,
+        organisationId: options.partner.organisationId,
+        action: 'PARTNER_VERIFICATION_UPDATED',
+        targetCollection: 'partners',
+        targetId: options.partner.id,
+        metadata: { from: current, to: options.nextStatus, reason: trimmedReason || null },
+      },
+      now,
+    ),
+  );
+  await batch.commit();
 }
 
 export async function adminListPassports(maxItems = 50): Promise<DigitalRebirthPassport[]> {
@@ -198,4 +283,188 @@ export async function adminListTransactions(maxItems = 50): Promise<MarketplaceT
     id: d.id,
     ...(d.data() as Omit<MarketplaceTransaction, 'id'>),
   }));
+}
+
+export async function adminListImpactRecords(maxItems = 50): Promise<ImpactRecord[]> {
+  const { db } = getFirebaseServices();
+  const snap = await getDocs(
+    query(collection(db, 'impactRecords'), orderBy('createdAt', 'desc'), limit(maxItems)),
+  );
+  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ImpactRecord, 'id'>) }));
+}
+
+export async function adminReviewImpactRecord(options: {
+  record: ImpactRecord;
+  decision: ImpactReviewDecision;
+  reviewerUid: string;
+  rationale: string;
+  verifiedWeightGrams: number | null;
+}): Promise<void> {
+  const rationale = options.rationale.trim();
+  if (rationale.length < 5) {
+    throw new Error('Provide an evidence rationale (at least 5 characters) for the decision.');
+  }
+  if (options.decision === 'APPROVED' && options.record.actorUid === options.reviewerUid) {
+    throw new Error('Administrators cannot approve impact records they submitted themselves.');
+  }
+  if (
+    options.verifiedWeightGrams !== null &&
+    (!Number.isInteger(options.verifiedWeightGrams) || options.verifiedWeightGrams <= 0)
+  ) {
+    throw new Error('Verified mass must be a positive integer in grams when provided.');
+  }
+
+  const { db } = getFirebaseServices();
+  const now = new Date().toISOString();
+  const nextVerificationLevel =
+    options.decision === 'APPROVED'
+      ? 'INDEPENDENTLY_VERIFIED'
+      : options.record.verificationLevel === 'INDEPENDENTLY_VERIFIED'
+        ? 'ATTESTED'
+        : options.record.verificationLevel;
+  const nextVerifiedWeight =
+    options.decision === 'APPROVED'
+      ? options.verifiedWeightGrams ?? options.record.measuredWeightGrams
+      : null;
+
+  const history = [
+    ...(options.record.reviewHistory ?? []),
+    {
+      decision: options.decision,
+      reviewerUid: options.reviewerUid,
+      rationale,
+      verifiedWeightGrams: nextVerifiedWeight,
+      reviewedAt: now,
+    },
+  ];
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'impactRecords', options.record.id), {
+    reviewStatus: options.decision,
+    reviewedByUid: options.reviewerUid,
+    reviewedAt: now,
+    reviewRationale: rationale,
+    verificationLevel: nextVerificationLevel,
+    verifiedWeightGrams: nextVerifiedWeight,
+    reviewHistory: history,
+  });
+  batch.set(
+    doc(collection(db, 'auditLogs')),
+    buildAuditLogPayload(
+      {
+        actorUid: options.reviewerUid,
+        organisationId: options.record.organisationId,
+        action: 'IMPACT_RECORD_REVIEWED',
+        targetCollection: 'impactRecords',
+        targetId: options.record.id,
+        metadata: {
+          decision: options.decision,
+          verificationLevel: nextVerificationLevel,
+          verifiedWeightGrams: nextVerifiedWeight,
+          rationale,
+        },
+      },
+      now,
+    ),
+  );
+  await batch.commit();
+}
+
+export async function adminListSupportTickets(maxItems = 50): Promise<SupportTicket[]> {
+  const { db } = getFirebaseServices();
+  const snap = await getDocs(
+    query(collection(db, 'supportTickets'), orderBy('createdAt', 'desc'), limit(maxItems)),
+  );
+  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SupportTicket, 'id'>) }));
+}
+
+export async function adminUpdateSupportTicket(options: {
+  ticket: SupportTicket;
+  status: SupportTicketStatus;
+  assignedToUid: string | null;
+  internalNotes: string;
+  resolutionSummary: string;
+  actorUid: string;
+}): Promise<void> {
+  const { db } = getFirebaseServices();
+  const now = new Date().toISOString();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'supportTickets', options.ticket.id), {
+    status: options.status,
+    assignedToUid: options.assignedToUid?.trim() || null,
+    internalNotes: options.internalNotes.trim() || null,
+    resolutionSummary: options.resolutionSummary.trim() || null,
+    updatedAt: now,
+  });
+  batch.set(
+    doc(collection(db, 'auditLogs')),
+    buildAuditLogPayload(
+      {
+        actorUid: options.actorUid,
+        organisationId: null,
+        action: 'SUPPORT_TICKET_UPDATED',
+        targetCollection: 'supportTickets',
+        targetId: options.ticket.id,
+        metadata: {
+          status: options.status,
+          assignedToUid: options.assignedToUid?.trim() || null,
+        },
+      },
+      now,
+    ),
+  );
+  await batch.commit();
+}
+
+export async function adminListDisputes(maxItems = 50): Promise<DisputeRecord[]> {
+  const { db } = getFirebaseServices();
+  const snap = await getDocs(
+    query(collection(db, 'disputes'), orderBy('createdAt', 'desc'), limit(maxItems)),
+  );
+  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DisputeRecord, 'id'>) }));
+}
+
+export async function adminResolveDispute(options: {
+  dispute: DisputeRecord;
+  nextStatus: DisputeStatus;
+  assignedToUid: string | null;
+  resolutionReason: string;
+  actorUid: string;
+}): Promise<void> {
+  const reason = options.resolutionReason.trim();
+  if ((options.nextStatus === 'RESOLVED' || options.nextStatus === 'DISMISSED') && reason.length < 5) {
+    throw new Error('Provide a resolution rationale (at least 5 characters) to close a dispute.');
+  }
+
+  const { db } = getFirebaseServices();
+  const now = new Date().toISOString();
+  const isTerminal = options.nextStatus === 'RESOLVED' || options.nextStatus === 'DISMISSED';
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'disputes', options.dispute.id), {
+    status: options.nextStatus,
+    assignedToUid: options.assignedToUid?.trim() || null,
+    resolutionReason: reason || null,
+    resolvedByUid: isTerminal ? options.actorUid : null,
+    resolvedAt: isTerminal ? now : null,
+    updatedAt: now,
+  });
+  batch.set(
+    doc(collection(db, 'auditLogs')),
+    buildAuditLogPayload(
+      {
+        actorUid: options.actorUid,
+        organisationId: options.dispute.organisationId,
+        action: 'DISPUTE_UPDATED',
+        targetCollection: 'disputes',
+        targetId: options.dispute.id,
+        metadata: {
+          status: options.nextStatus,
+          transactionId: options.dispute.transactionId,
+          resolutionReason: reason || null,
+        },
+      },
+      now,
+    ),
+  );
+  await batch.commit();
 }

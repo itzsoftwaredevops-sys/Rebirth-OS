@@ -13,6 +13,7 @@ import {
 import { AppShellLayout } from '@/components/layout/AppShellLayout';
 import {
   AlertBanner,
+  Badge,
   Button,
   Card,
   EmptyState,
@@ -189,6 +190,7 @@ export function ImpactAnalyticsPage() {
             <p className="mt-1 text-xs text-slate-500">
               {summary.verifiedOutcomeCount} verified · {summary.attestedOutcomeCount} attested ·{' '}
               {summary.recordedOutcomeCount} recorded
+              {summary.rejectedRecordCount > 0 ? ` · ${summary.rejectedRecordCount} rejected` : ''}
             </p>
           </Card>
           <Card>
@@ -338,11 +340,32 @@ export function ImpactAnalyticsPage() {
                       </p>
                       <p className="text-xs text-slate-500">
                         Measured: {r.measuredWeightGrams ? `${r.measuredWeightGrams} g` : 'N/A'} ·
+                        Verified: {r.verifiedWeightGrams ? `${r.verifiedWeightGrams} g` : 'N/A'} ·
                         Value: {formatMinorCurrency(r.economicValueMinor, r.currencyCode)} · v
                         {r.methodologyVersion}
                       </p>
+                      {r.reviewRationale && (
+                        <p className="mt-0.5 text-xs text-slate-600">
+                          Review Note: {r.reviewRationale}
+                        </p>
+                      )}
                     </div>
-                    <VerificationBadge level={r.verificationLevel} />
+                    <div className="flex flex-wrap items-center gap-2">
+                      {r.reviewStatus && (
+                        <Badge
+                          tone={
+                            r.reviewStatus === 'APPROVED'
+                              ? 'emerald'
+                              : r.reviewStatus === 'REJECTED'
+                                ? 'rose'
+                                : 'amber'
+                          }
+                        >
+                          {r.reviewStatus}
+                        </Badge>
+                      )}
+                      <VerificationBadge level={r.verificationLevel} />
+                    </div>
                   </div>
                 ))}
               </div>

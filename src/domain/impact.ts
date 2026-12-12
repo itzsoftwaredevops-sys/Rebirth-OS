@@ -21,6 +21,9 @@ export interface ImpactSummary {
   economicValueByCurrencyMinor: Record<string, number>;
   deduplicatedRecordCount: number;
   duplicateRecordsIgnored: number;
+  pendingReviewCount: number;
+  correctionRequestedCount: number;
+  rejectedRecordCount: number;
 }
 
 /**
@@ -75,9 +78,24 @@ export function aggregateImpactRecords(records: readonly ImpactRecord[]): Impact
   let totalEstimatedWeightGrams = 0;
   let totalMeasuredWeightGrams = 0;
   let totalVerifiedWeightGrams = 0;
+  let pendingReviewCount = 0;
+  let correctionRequestedCount = 0;
+  let rejectedRecordCount = 0;
   const economicValueByCurrencyMinor: Record<string, number> = {};
 
   for (const r of authoritative) {
+    if (r.reviewStatus === 'REJECTED') {
+      rejectedRecordCount += 1;
+      continue;
+    }
+    if (r.reviewStatus === 'CORRECTION_REQUESTED') {
+      correctionRequestedCount += 1;
+    } else if (!r.reviewStatus || r.reviewStatus === 'PENDING_REVIEW') {
+      if (r.verificationLevel !== 'INDEPENDENTLY_VERIFIED') {
+        pendingReviewCount += 1;
+      }
+    }
+
     countsByOutcome[r.outcomeType] += 1;
 
     if (r.verificationLevel === 'INDEPENDENTLY_VERIFIED') {
@@ -97,9 +115,10 @@ export function aggregateImpactRecords(records: readonly ImpactRecord[]): Impact
       (economicValueByCurrencyMinor[code] ?? 0) + r.economicValueMinor;
   }
 
+  const countedOutcomes = authoritative.length - rejectedRecordCount;
   return {
     methodologyVersion: IMPACT_METHODOLOGY_VERSION,
-    totalDocumentedOutcomes: authoritative.length,
+    totalDocumentedOutcomes: countedOutcomes,
     verifiedOutcomeCount,
     attestedOutcomeCount,
     recordedOutcomeCount,
@@ -108,8 +127,11 @@ export function aggregateImpactRecords(records: readonly ImpactRecord[]): Impact
     totalMeasuredWeightGrams,
     totalVerifiedWeightGrams,
     economicValueByCurrencyMinor,
-    deduplicatedRecordCount: authoritative.length,
+    deduplicatedRecordCount: countedOutcomes,
     duplicateRecordsIgnored: ignoredCount,
+    pendingReviewCount,
+    correctionRequestedCount,
+    rejectedRecordCount,
   };
 }
 

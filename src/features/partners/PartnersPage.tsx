@@ -13,11 +13,17 @@ import {
   Select,
 } from '@/components/ui/primitives';
 import { EEE_CATEGORIES } from '@/config/categories';
+import { normalizePartnerVerificationStatus } from '@/domain/lifecycle';
 import { rankRecoveryPartners } from '@/domain/matching';
 import { isOrgAdminRole } from '@/domain/roles';
 import type { RecoveryPartnerProfile } from '@/domain/types';
 import { useAuth } from '@/features/auth/AuthContext';
-import { listVerifiedPartners, submitPartnerApplication } from '@/services/partnerService';
+import {
+  listOrgPartnerApplications,
+  listVerifiedPartners,
+  submitPartnerApplication,
+  updateOrgPartnerApplication,
+} from '@/services/partnerService';
 import { listResources } from '@/services/resourceService';
 
 export function PartnersPage() {
@@ -25,7 +31,7 @@ export function PartnersPage() {
   const [selectedResourceId, setSelectedResourceId] = useState('');
   const [partnerType, setPartnerType] =
     useState<RecoveryPartnerProfile['partnerType']>('REPAIR_TECHNICIAN');
-  const [regionsText, setRegionsText] = useState('Lagos');
+  const [regionsText, setRegionsText] = useState('Dutse, Jigawa');
   const [handlesHazardous, setHandlesHazardous] = useState(false);
   const [permitReference, setPermitReference] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -35,6 +41,22 @@ export function PartnersPage() {
     queryKey: ['verified-partners'],
     queryFn: () => listVerifiedPartners(),
   });
+
+  const orgPartnersQuery = useQuery({
+    queryKey: ['org-partner-applications', activeOrgId],
+    queryFn: () => listOrgPartnerApplications(activeOrgId!),
+    enabled: Boolean(activeOrgId),
+  });
+
+  const existingOrgApplication = orgPartnersQuery.data?.[0] ?? null;
+  const existingOrgStatus = existingOrgApplication
+    ? normalizePartnerVerificationStatus(existingOrgApplication.verificationStatus)
+    : null;
+  const canEditExisting = Boolean(
+    existingOrgApplication &&
+      existingOrgStatus &&
+      ['DRAFT', 'REJECTED', 'EXPIRED'].includes(existingOrgStatus),
+  );
 
   const resourcesQuery = useQuery({
     queryKey: ['resources', activeOrgId ?? firebaseUser?.uid],
@@ -62,32 +84,54 @@ export function PartnersPage() {
 
   const canApply = Boolean(activeMembership && isOrgAdminRole(activeMembership.membership.role));
 
-  const handleApply = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmitOrDraft = async (initialStatus: 'DRAFT' | 'SUBMITTED') => {
     if (!firebaseUser || !activeMembership) return;
     setSubmitting(true);
     setFeedback(null);
+    const regions = regionsText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
     try {
-      await submitPartnerApplication({
-        actorUid: firebaseUser.uid,
-        organisationId: activeMembership.organisation.id,
-        organisationName: activeMembership.organisation.name,
-        partnerType,
-        capabilities: EEE_CATEGORIES.map((c) => c.id),
-        handlesHazardous,
-        serviceRegions: regionsText
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean),
-        countryCode: activeMembership.organisation.countryCode,
-        permitReference: permitReference.trim() || null,
-      });
+      if (existingOrgApplication && canEditExisting) {
+        await updateOrgPartnerApplication({
+          partner: existingOrgApplication,
+          actorUid: firebaseUser.uid,
+          partnerType,
+          capabilities: EEE_CATEGORIES.map((c) => c.id),
+          handlesHazardous,
+          serviceRegions: regions,
+          permitReference: permitReference.trim() || null,
+          nextStatus: initialStatus,
+        });
+      } else {
+        await submitPartnerApplication({
+          actorUid: firebaseUser.uid,
+          organisationId: activeMembership.organisation.id,
+          organisationName: activeMembership.organisation.name,
+          partnerType,
+          capabilities: EEE_CATEGORIES.map((c) => c.id),
+          handlesHazardous,
+          serviceRegions: regions,
+          countryCode: activeMembership.organisation.countryCode,
+          permitReference: permitReference.trim() || null,
+          initialStatus,
+        });
+      }
+      await orgPartnersQuery.refetch();
       setFeedback({
         tone: 'success',
-        text: 'Partner verification application submitted (PENDING admin approval).',
+        text:
+          initialStatus === 'DRAFT'
+            ? 'Partner onboarding draft saved.'
+            : 'Partner verification application submitted (SUBMITTED for administrator review).',
       });
-    } catch {
-      setFeedback({ tone: 'error', text: 'Could not submit partner application.' });
+    } catch (err) {
+      setFeedback({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Could not save partner application.',
+      });
     } finally {
       setSubmitting(false);
     }
@@ -193,61 +237,105 @@ export function PartnersPage() {
         </Card>
 
         {canApply && (
-          <Card>
-            <h2 className="text-base font-semibold text-slate-900">
-              Apply as a Verified Recovery Partner
-            </h2>
-            <form onSubmit={handleApply} className="mt-4 grid gap-4 sm:grid-cols-2">
-              {feedback && (
-                <div className="sm:col-span-2">
-                  <AlertBanner tone={feedback.tone} message={feedback.text} />
-                </div>
-              )}
-              <div>
-                <FieldLabel htmlFor="partner-type">Partner Type</FieldLabel>
-                <Select
-                  id="partner-type"
-                  value={partnerType}
-                  onChange={(e) =>
-                    setPartnerType(e.target.value as RecoveryPartnerProfile['partnerType'])
+          <Card className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-semibold text-slate-900">
+                Organisation Partner Verification Status & Dossier
+              </h2>
+              {existingOrgStatus && (
+                <Badge
+                  tone={
+                    existingOrgStatus === 'VERIFIED'
+                      ? 'emerald'
+                      : existingOrgStatus === 'REJECTED' ||
+                          existingOrgStatus === 'SUSPENDED' ||
+                          existingOrgStatus === 'EXPIRED'
+                        ? 'rose'
+                        : 'amber'
                   }
                 >
-                  <option value="REPAIR_TECHNICIAN">Repair Technician / Workshop</option>
-                  <option value="REFURBISHER">Refurbishment Business</option>
-                  <option value="RECOVERY_PARTNER">Licensed E-Waste Recycler</option>
-                </Select>
-              </div>
-              <div>
-                <FieldLabel htmlFor="partner-regions">Service Regions (Comma-separated)</FieldLabel>
-                <Input
-                  id="partner-regions"
-                  value={regionsText}
-                  onChange={(e) => setRegionsText(e.target.value)}
-                />
-              </div>
-              <div>
-                <FieldLabel htmlFor="partner-permit">NESREA / State Permit Ref (If Applicable)</FieldLabel>
-                <Input
-                  id="partner-permit"
-                  placeholder="Required for hazardous WEEE recycling"
-                  value={permitReference}
-                  onChange={(e) => setPermitReference(e.target.value)}
-                />
-              </div>
-              <div className="flex items-end pb-2">
-                <label className="flex items-center gap-2 text-xs text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={handlesHazardous}
-                    onChange={(e) => setHandlesHazardous(e.target.checked)}
+                  {existingOrgStatus}
+                </Badge>
+              )}
+            </div>
+
+            {existingOrgApplication?.statusReason && (
+              <AlertBanner
+                tone={existingOrgStatus === 'VERIFIED' ? 'success' : 'warning'}
+                title="Latest Reviewer Decision Note"
+                message={existingOrgApplication.statusReason}
+              />
+            )}
+
+            {(!existingOrgApplication || canEditExisting) && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleSubmitOrDraft('SUBMITTED');
+                }}
+                className="grid gap-4 sm:grid-cols-2"
+              >
+                {feedback && (
+                  <div className="sm:col-span-2">
+                    <AlertBanner tone={feedback.tone} message={feedback.text} />
+                  </div>
+                )}
+                <div>
+                  <FieldLabel htmlFor="partner-type">Partner Type</FieldLabel>
+                  <Select
+                    id="partner-type"
+                    value={partnerType}
+                    onChange={(e) =>
+                      setPartnerType(e.target.value as RecoveryPartnerProfile['partnerType'])
+                    }
+                  >
+                    <option value="REPAIR_TECHNICIAN">Repair Technician / Workshop</option>
+                    <option value="REFURBISHER">Refurbishment Business</option>
+                    <option value="RECOVERY_PARTNER">Licensed E-Waste Recycler</option>
+                  </Select>
+                </div>
+                <div>
+                  <FieldLabel htmlFor="partner-regions">Service Regions (Comma-separated)</FieldLabel>
+                  <Input
+                    id="partner-regions"
+                    value={regionsText}
+                    onChange={(e) => setRegionsText(e.target.value)}
                   />
-                  Request hazardous WEEE authorisation (requires admin permit verification)
-                </label>
-              </div>
-              <div className="sm:col-span-2">
-                <Button type="submit" loading={submitting}>Submit Partner Application</Button>
-              </div>
-            </form>
+                </div>
+                <div>
+                  <FieldLabel htmlFor="partner-permit">NESREA / State Permit Ref (If Applicable)</FieldLabel>
+                  <Input
+                    id="partner-permit"
+                    placeholder="Required for hazardous WEEE recycling"
+                    value={permitReference}
+                    onChange={(e) => setPermitReference(e.target.value)}
+                  />
+                </div>
+                <div className="flex items-end pb-2">
+                  <label className="flex items-center gap-2 text-xs text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={handlesHazardous}
+                      onChange={(e) => setHandlesHazardous(e.target.checked)}
+                    />
+                    Request hazardous WEEE authorisation (requires admin permit verification)
+                  </label>
+                </div>
+                <div className="flex flex-wrap gap-2 sm:col-span-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    loading={submitting}
+                    onClick={() => void handleSubmitOrDraft('DRAFT')}
+                  >
+                    Save Draft
+                  </Button>
+                  <Button type="submit" loading={submitting}>
+                    {existingOrgApplication ? 'Update & Submit Application' : 'Submit Partner Application'}
+                  </Button>
+                </div>
+              </form>
+            )}
           </Card>
         )}
       </div>
