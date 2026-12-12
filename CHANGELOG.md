@@ -12,6 +12,7 @@ All notable changes to REBIRTH OS are documented in this file using [Semantic Ve
 - **Production E2E Suite:** Added `@playwright/test`, `playwright.config.ts`, `"test:e2e"` script, and `tests/e2e/production-smoke.spec.ts` verifying all 20 workflows end-to-end against `https://rebirth-os.web.app` with disposable test accounts (`2/2` passed, `0` console/page/5xx errors).
 - **Marketplace Self-Enquiry UX Fix:** Disabled self-enquiry button (`Your Listing`) and surfaced specific error messages in `src/features/marketplace/MarketplacePage.tsx`.
 - **Version:** Bumped `package.json` to `0.9.1`.
+- **Hosting Deployment (`2026-12-12T05:17:47Z`):** Deployed commit `91bed42` via Hosting-only deploy (`firebase deploy --only hosting --project rebirth-os`, `30` files) to `https://rebirth-os.web.app` and verified updated CSP headers, clean App Check/Firebase startup, mobile smoke tests, and public `/marketplace` loading.
 
 ## [Unreleased]
 
