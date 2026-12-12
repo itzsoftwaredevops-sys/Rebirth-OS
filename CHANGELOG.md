@@ -6,11 +6,11 @@ All notable changes to REBIRTH OS are documented in this file using [Semantic Ve
 
 ### Security Closure, Dependency Remediation, Operations & Dutse Pilot Preparation
 
-- **Dependency Remediation (`package.json`):** Added semver-compatible override `"@grpc/grpc-js": "^1.14.7"` resolving 4 high-severity `@grpc/grpc-js` advisories under `firebase@11.10.0` (`npm audit --omit=dev` reduced from `5 high` to `1 high` deferred `zod <4.6.6` breaking upgrade); bumped version to `0.9.2`.
-- **Security & Baseline Audit Docs:** Added `docs/releases/V0.9.2_BASELINE.md`, `docs/security/V0.9.2_FIRESTORE_SECURITY_VERIFICATION.md`, `docs/security/V0.9.2_APP_CHECK_READINESS.md` (`NOT CONFIGURED` pending operator reCAPTCHA v3 key), and `docs/security/V0.9.2_DEPENDENCY_AUDIT.md`.
-- **Operational Readiness Docs:** Added `docs/operations/V0.9.2_TEST_DATA_CLEANUP.md` (identifying 2 `[E2E TEST]` listings for `SUPER_ADMIN` moderation), `docs/operations/INCIDENT_RESPONSE.md`, `docs/operations/RECOVERY_AND_BACKUP.md` (documenting Spark backup/PITR limits), and `docs/operations/ADMINISTRATOR_RUNBOOK.md`.
+- **Dependency Remediation (`package.json`, `src/validation/schemas.ts`, `tests/unit/validation.test.ts`):** Added semver-compatible override `"@grpc/grpc-js": "^1.14.7"` and upgraded `zod` to `^4.6.7` (`zod/v4` with `@hookform/resolvers@5.9.2`), resolving all 5 high-severity runtime advisories including `GHSA-mrhx-c7xc-m3w5` (`npm audit --omit=dev` now reports `0 vulnerabilities`); expanded `tests/unit/validation.test.ts` to 6 tests; bumped version to `0.9.2`.
+- **Security & Baseline Audit Docs:** Added `docs/releases/V0.9.2_BASELINE.md`, `docs/releases/V0.9.2_FINAL_SECURITY_CLOSURE.md`, `docs/security/V0.9.2_FIRESTORE_SECURITY_VERIFICATION.md`, `docs/security/V0.9.2_APP_CHECK_READINESS.md` (`NOT CONFIGURED` pending operator reCAPTCHA v3 key), `docs/security/V0.9.2_ZOD_ADVISORY_ASSESSMENT.md`, and `docs/security/V0.9.2_DEPENDENCY_AUDIT.md`.
+- **Operational Readiness Docs:** Added `docs/operations/V0.9.2_TEST_DATA_CLEANUP.md` (re-verified 2 `[E2E TEST]` listings for `SUPER_ADMIN` moderation), `docs/operations/INCIDENT_RESPONSE.md`, `docs/operations/RECOVERY_AND_BACKUP.md` (documenting Spark backup/PITR limits), and `docs/operations/ADMINISTRATOR_RUNBOOK.md`.
 - **Controlled Pilot Docs (Dutse / Jigawa Focus):** Added `docs/pilot/PILOT_OPERATIONS_PLAN.md`, `docs/pilot/PILOT_ONBOARDING_CHECKLIST.md`, and `docs/pilot/PILOT_METRICS.md` (planning targets explicitly separated from `0` actuals).
-- **Release Decision:** Added `docs/releases/V0.9.2_RELEASE_READINESS.md` classifying `v0.9.2` as **CONDITIONALLY READY**.
+- **Release Decision:** Added `docs/releases/V0.9.2_RELEASE_READINESS.md` classifying `v0.9.2` as **`B. CONDITIONALLY READY`**.
 
 ## [0.9.1] - 2026-12-12
 

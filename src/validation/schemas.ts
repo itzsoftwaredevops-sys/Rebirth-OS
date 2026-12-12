@@ -23,7 +23,7 @@ export const registerAccountSchema = z.object({
   countryCode: countryCodeSchema,
   locale: z.string().trim().min(2).max(16),
   acceptedTerms: z.literal(true, {
-    errorMap: () => ({ message: 'You must accept the Terms of Service and Privacy Policy' }),
+    error: 'You must accept the Terms of Service and Privacy Policy',
   }),
 });
 
@@ -59,7 +59,7 @@ export const evidenceReferenceSchema = z.object({
   label: z.string().trim().min(1).max(100),
   referenceType: z.enum(['PHOTO_METADATA', 'DOCUMENT_REF', 'EXTERNAL_LINK']),
   uriOrRef: z.string().trim().min(1).max(500),
-  capturedAt: z.string().datetime(),
+  capturedAt: z.iso.datetime(),
 });
 
 export const resourceRegistrationSchema = z.object({
@@ -92,7 +92,7 @@ export const resourceRegistrationSchema = z.object({
     'ASSESS_FIRST',
   ]),
   ownershipDeclared: z.literal(true, {
-    errorMap: () => ({ message: 'Ownership or authorised control declaration is required' }),
+    error: 'Ownership or authorised control declaration is required',
   }),
   evidenceReferences: z.array(evidenceReferenceSchema).max(10),
   contactPreferences: z.object({
@@ -100,7 +100,7 @@ export const resourceRegistrationSchema = z.object({
     preferredWindow: z.string().trim().max(80).optional(),
   }),
   consentAccepted: z.literal(true, {
-    errorMap: () => ({ message: 'Submission consent is required' }),
+    error: 'Submission consent is required',
   }),
 });
 
