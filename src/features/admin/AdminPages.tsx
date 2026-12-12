@@ -358,21 +358,37 @@ export function AdminPartnersPage() {
 export function AdminPassportsPage() {
   const { firebaseUser } = useAuth();
   const queryClient = useQueryClient();
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; message: string } | null>(
+    null,
+  );
   const query = useQuery({ queryKey: ['admin-passports'], queryFn: () => adminListPassports(50) });
 
   const handleIndependentVerify = async (passportId: string, orgId: string | null) => {
     if (!firebaseUser) return;
-    await adminVerifyPassportIndependently(passportId, orgId, firebaseUser.uid);
-    await queryClient.invalidateQueries({ queryKey: ['admin-passports'] });
-    setFeedback(`Passport ${passportId} upgraded to INDEPENDENTLY_VERIFIED.`);
+    setFeedback(null);
+    try {
+      await adminVerifyPassportIndependently(passportId, orgId, firebaseUser.uid);
+      await queryClient.invalidateQueries({ queryKey: ['admin-passports'] });
+      setFeedback({
+        tone: 'success',
+        message: `Passport ${passportId} upgraded to INDEPENDENTLY_VERIFIED.`,
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Independent passport verification failed. Changes were rolled back.',
+      });
+    }
   };
 
   return (
     <AdminShellLayout>
       <div className="space-y-6">
         <h1 className="text-2xl font-semibold text-slate-900">Passport Independent Verification</h1>
-        {feedback && <AlertBanner tone="success" message={feedback} />}
+        {feedback && <AlertBanner tone={feedback.tone} message={feedback.message} />}
         {query.isLoading ? (
           <LoadingState message="Loading passports..." />
         ) : query.isError ? (

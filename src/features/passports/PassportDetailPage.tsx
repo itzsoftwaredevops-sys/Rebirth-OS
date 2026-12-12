@@ -70,9 +70,27 @@ export function PassportDetailPage() {
 
   const passport = passportQuery.data;
   const canAttest = isPlatformAdmin || canAttestCustodyRole(activeMembership?.membership.role);
+  const isLockedVerified = passport?.verificationLevel === 'INDEPENDENTLY_VERIFIED' && !isPlatformAdmin;
+
+  const formatOperationError = (err: unknown, fallback: string): string => {
+    if (err instanceof Error) {
+      if (err.message.toLowerCase().includes('permission-denied') || err.message.toLowerCase().includes('missing or insufficient permissions')) {
+        return 'This action is restricted by your role or current passport verification lock.';
+      }
+      return err.message;
+    }
+    return fallback;
+  };
 
   const onAppendEvent = async (data: CustodyEventFormInput) => {
     if (!passport || !firebaseUser) return;
+    if (isLockedVerified) {
+      setFeedback({
+        tone: 'error',
+        text: 'Independently verified passports can only be updated by platform administrators.',
+      });
+      return;
+    }
     setFeedback(null);
     const level: VerificationLevel = canAttest ? 'ATTESTED' : 'RECORDED';
     try {
@@ -94,13 +112,20 @@ export function PassportDetailPage() {
     } catch (err) {
       setFeedback({
         tone: 'error',
-        text: err instanceof Error ? err.message : 'Failed to append custody event.',
+        text: formatOperationError(err, 'Failed to append custody event.'),
       });
     }
   };
 
   const handleToggleVisibility = async () => {
     if (!passport || !firebaseUser) return;
+    if (isLockedVerified) {
+      setFeedback({
+        tone: 'error',
+        text: 'Independently verified passport visibility is locked to platform administrators.',
+      });
+      return;
+    }
     setToggling(true);
     try {
       const next = await togglePassportVisibility(passport, firebaseUser.uid);
@@ -109,7 +134,7 @@ export function PassportDetailPage() {
     } catch (err) {
       setFeedback({
         tone: 'error',
-        text: err instanceof Error ? err.message : 'Could not update passport visibility.',
+        text: formatOperationError(err, 'Could not update passport visibility.'),
       });
     } finally {
       setToggling(false);
@@ -145,7 +170,13 @@ export function PassportDetailPage() {
               </p>
 
               <div className="mt-4 flex flex-wrap items-center gap-3">
-                <Button variant="outline" size="sm" loading={toggling} onClick={handleToggleVisibility}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  loading={toggling}
+                  disabled={isLockedVerified}
+                  onClick={handleToggleVisibility}
+                >
                   Visibility: {passport.publicVisibility}
                 </Button>
                 {passport.publicVisibility === 'PUBLIC' && (
@@ -199,6 +230,14 @@ export function PassportDetailPage() {
               submission will be tagged as{' '}
               <strong>{canAttest ? 'ATTESTED' : 'RECORDED'}</strong>.
             </p>
+            {isLockedVerified && (
+              <div className="mt-3">
+                <AlertBanner
+                  tone="warning"
+                  message="This passport is Independently Verified and locked from standard custody or visibility edits. Contact a platform administrator for review updates."
+                />
+              </div>
+            )}
             <form onSubmit={handleSubmit(onAppendEvent)} className="mt-4 grid gap-4 sm:grid-cols-2">
               <div>
                 <FieldLabel htmlFor="ev-type" required>Event Type</FieldLabel>
@@ -230,7 +269,9 @@ export function PassportDetailPage() {
                 <FieldError message={errors.notes?.message} />
               </div>
               <div className="sm:col-span-2">
-                <Button type="submit" loading={isSubmitting}>Record Custody Event</Button>
+                <Button type="submit" loading={isSubmitting} disabled={isLockedVerified}>
+                  Record Custody Event
+                </Button>
               </div>
             </form>
           </Card>

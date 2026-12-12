@@ -1,11 +1,13 @@
 import {
   collection,
+  deleteField,
   doc,
   getDoc,
   getDocs,
   limit,
   orderBy,
   query,
+  runTransaction,
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
@@ -218,30 +220,64 @@ export async function adminVerifyPassportIndependently(
   const { db } = getFirebaseServices();
   const now = new Date().toISOString();
   const passportRef = doc(db, 'passports', passportId);
-  const passportSnap = await getDoc(passportRef);
+  const auditRef = doc(collection(db, 'auditLogs'));
 
-  await updateDoc(passportRef, {
-    verificationLevel: 'INDEPENDENTLY_VERIFIED',
-    updatedAt: now,
-  });
-
-  if (passportSnap.exists()) {
-    const passportData = passportSnap.data() as Omit<DigitalRebirthPassport, 'id'>;
-    if (passportData.publicVisibility === 'PUBLIC') {
-      await updateDoc(doc(db, 'publicPassports', passportData.passportNumber), {
-        verificationLevel: 'INDEPENDENTLY_VERIFIED',
-        updatedAt: now,
-      }).catch(() => undefined);
+  await runTransaction(db, async (tx) => {
+    const passportSnap = await tx.get(passportRef);
+    if (!passportSnap.exists()) {
+      throw new Error('Digital Rebirth Passport not found.');
     }
-  }
 
-  await recordAuditLog({
-    actorUid,
-    organisationId,
-    action: 'PASSPORT_INDEPENDENTLY_VERIFIED',
-    targetCollection: 'passports',
-    targetId: passportId,
-    metadata: { verificationLevel: 'INDEPENDENTLY_VERIFIED' },
+    const passportData = passportSnap.data() as Omit<DigitalRebirthPassport, 'id'>;
+    const publicRef =
+      passportData.publicVisibility === 'PUBLIC'
+        ? doc(db, 'publicPassports', passportData.passportNumber)
+        : null;
+    const publicSnap = publicRef ? await tx.get(publicRef) : null;
+
+    tx.update(passportRef, {
+      verificationLevel: 'INDEPENDENTLY_VERIFIED',
+      updatedAt: now,
+    });
+
+    if (publicRef) {
+      if (publicSnap?.exists()) {
+        tx.update(publicRef, {
+          verificationLevel: 'INDEPENDENTLY_VERIFIED',
+          updatedAt: now,
+        });
+      } else {
+        tx.set(publicRef, {
+          passportId: passportSnap.id,
+          passportNumber: passportData.passportNumber,
+          resourceTitle: passportData.resourceTitle,
+          categoryId: passportData.categoryId,
+          manufacturer: passportData.manufacturer,
+          model: passportData.model,
+          condition: passportData.condition,
+          currentStatus: passportData.currentStatus,
+          verificationLevel: 'INDEPENDENTLY_VERIFIED',
+          finalOutcome: passportData.finalOutcome,
+          createdAt: passportData.createdAt,
+          updatedAt: now,
+        });
+      }
+    }
+
+    tx.set(
+      auditRef,
+      buildAuditLogPayload(
+        {
+          actorUid,
+          organisationId: organisationId ?? passportData.organisationId,
+          action: 'PASSPORT_INDEPENDENTLY_VERIFIED',
+          targetCollection: 'passports',
+          targetId: passportId,
+          metadata: { verificationLevel: 'INDEPENDENTLY_VERIFIED' },
+        },
+        now,
+      ),
+    );
   });
 }
 
@@ -375,7 +411,20 @@ export async function adminListSupportTickets(maxItems = 50): Promise<SupportTic
   const snap = await getDocs(
     query(collection(db, 'supportTickets'), orderBy('createdAt', 'desc'), limit(maxItems)),
   );
-  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SupportTicket, 'id'>) }));
+  return Promise.all(
+    snap.docs.map(async (d) => {
+      const data = d.data() as Omit<SupportTicket, 'id'>;
+      const noteSnap = await getDoc(doc(db, 'supportTickets', d.id, 'privateNotes', 'admin'));
+      const privateNote = noteSnap.exists()
+        ? ((noteSnap.data().notes as string | null) ?? null)
+        : (data.internalNotes ?? null);
+      return {
+        id: d.id,
+        ...data,
+        internalNotes: privateNote,
+      };
+    }),
+  );
 }
 
 export async function adminUpdateSupportTicket(options: {
@@ -392,8 +441,13 @@ export async function adminUpdateSupportTicket(options: {
   batch.update(doc(db, 'supportTickets', options.ticket.id), {
     status: options.status,
     assignedToUid: options.assignedToUid?.trim() || null,
-    internalNotes: options.internalNotes.trim() || null,
     resolutionSummary: options.resolutionSummary.trim() || null,
+    internalNotes: deleteField(),
+    updatedAt: now,
+  });
+  batch.set(doc(db, 'supportTickets', options.ticket.id, 'privateNotes', 'admin'), {
+    notes: options.internalNotes.trim() || null,
+    updatedByUid: options.actorUid,
     updatedAt: now,
   });
   batch.set(

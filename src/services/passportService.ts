@@ -443,6 +443,14 @@ export async function togglePassportVisibility(
   const auditRef = doc(collection(db, 'auditLogs'));
   const targetVisibility = passport.publicVisibility === 'PUBLIC' ? 'PRIVATE' : 'PUBLIC';
   const events = targetVisibility === 'PUBLIC' ? await listPassportEvents(passport.id) : [];
+  const publicEventsToDelete =
+    targetVisibility === 'PRIVATE'
+      ? await getDocs(
+          query(collection(db, 'publicPassports', passport.passportNumber, 'events'), limit(100)),
+        )
+          .then((snap) => snap.docs.map((d) => d.ref))
+          .catch(() => [])
+      : [];
 
   return runTransaction(db, async (tx) => {
     const liveSnap = await tx.get(passportRef);
@@ -482,6 +490,9 @@ export async function togglePassportVisibility(
       if (existingPublicDoc?.exists()) {
         tx.delete(publicRef);
       }
+      publicEventsToDelete.forEach((evRef) => {
+        tx.delete(evRef);
+      });
     } else {
       const updatedPassport: DigitalRebirthPassport = {
         ...livePassport,

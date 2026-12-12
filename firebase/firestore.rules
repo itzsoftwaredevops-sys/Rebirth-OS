@@ -304,7 +304,9 @@ service cloud.firestore {
         );
 
       match /events/{eventId} {
-        allow read: if exists(/databases/$(database)/documents/publicPassports/$(passportNumber));
+        allow get: if resource == null
+          || exists(/databases/$(database)/documents/publicPassports/$(passportNumber));
+        allow list: if exists(/databases/$(database)/documents/publicPassports/$(passportNumber));
 
         allow create: if isActiveUser()
           && request.resource.data.keys().hasOnly([
@@ -330,9 +332,25 @@ service cloud.firestore {
               && getAfter(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.organisationId != null
               && isPartnerMember(getAfter(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.organisationId)
             )
+            || (
+              exists(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)/events/$(eventId))
+              && get(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)/events/$(eventId)).data.verificationLevel == request.resource.data.verificationLevel
+              && get(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)/events/$(eventId)).data.eventHash == request.resource.data.eventHash
+              && get(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)/events/$(eventId)).data.eventType == request.resource.data.eventType
+            )
           );
 
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isPlatformAdmin()
+          || (
+            isActiveUser()
+            && exists(/databases/$(database)/documents/publicPassports/$(passportNumber))
+            && exists(/databases/$(database)/documents/passports/$(get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId))
+            && canWriteOwnerOrOrg(
+              get(/databases/$(database)/documents/passports/$(get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.ownerUid,
+              get(/databases/$(database)/documents/passports/$(get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.organisationId
+            )
+          );
       }
     }
 
@@ -344,6 +362,7 @@ service cloud.firestore {
 
       allow create: if isActiveUser()
         && request.resource.data.sellerUid == request.auth.uid
+        && request.resource.data.condition != 'HAZARDOUS_DAMAGED'
         && request.resource.data.askingPriceMinor is int
         && request.resource.data.askingPriceMinor >= 0
         && (
@@ -357,6 +376,7 @@ service cloud.firestore {
           && request.resource.data.sellerUid == resource.data.sellerUid
           && request.resource.data.organisationId == resource.data.organisationId
           && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.condition != 'HAZARDOUS_DAMAGED'
           && request.resource.data.askingPriceMinor is int
           && request.resource.data.askingPriceMinor >= 0
         );
@@ -546,8 +566,13 @@ service cloud.firestore {
         );
       allow read: if isPlatformAdmin()
         || (isActiveUser() && resource.data.userUid == request.auth.uid);
-      allow update: if isPlatformAdmin();
+      allow update: if isPlatformAdmin()
+        && !('internalNotes' in request.resource.data);
       allow delete: if isSuperAdmin();
+
+      match /privateNotes/{noteId} {
+        allow read, write: if isPlatformAdmin();
+      }
     }
 
     // Append-only Audit Logs — immutable for everyone, tenant-scoped on create

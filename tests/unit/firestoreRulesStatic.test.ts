@@ -30,9 +30,10 @@ describe('Firestore Security Rules static invariants', () => {
     expect(rules).toContain('request.resource.data.keys().hasOnly([');
   });
 
-  it('enforces append-only custody events, public passport events, and auditLogs', () => {
+  it('enforces append-only custody events, un-updatable public passport events, and immutable auditLogs', () => {
     const appendOnlyMatches = rules.match(/allow update, delete: if false;/g) ?? [];
-    expect(appendOnlyMatches.length).toBeGreaterThanOrEqual(3);
+    expect(appendOnlyMatches.length).toBeGreaterThanOrEqual(2);
+    expect(rules).toContain('allow update: if false;');
   });
 
   it('restricts auditLogs creation to own uid and member organisationId', () => {

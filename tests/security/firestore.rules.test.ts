@@ -16,12 +16,13 @@ import {
   limit,
   orderBy,
   query,
+  runTransaction,
   setDoc,
   updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const PROJECT_ID = 'rebirth-os-rules-test';
 const RULES_PATH = path.resolve(process.cwd(), 'firebase/firestore.rules');
@@ -651,6 +652,28 @@ describe('REBIRTH OS Firestore Security Rules (Emulator Suite)', () => {
       await assertSucceeds(
         updateDoc(doc(seller, 'transactions/tx-1'), { transactionStatus: 'COMPLETED' }),
       );
+      // Hazardous-damaged listings are blocked directly by Firestore Rules
+      await assertFails(
+        setDoc(doc(seller, 'listings/lst-hazardous'), {
+          resourceId: 'res-a',
+          passportId: 'pass-a',
+          sellerUid: 'orgA-admin',
+          organisationId: 'org-a',
+          listingType: 'RESOURCE',
+          categoryId: 'computers-laptops',
+          title: 'Damaged Battery Pack',
+          description: 'Leaking lithium battery.',
+          condition: 'HAZARDOUS_DAMAGED',
+          askingPriceMinor: 5000,
+          currencyCode: 'NGN',
+          countryCode: 'NG',
+          region: 'Lagos',
+          status: 'PUBLISHED',
+          publishedAt: NOW,
+          createdAt: NOW,
+          updatedAt: NOW,
+        }),
+      );
     });
   });
 
@@ -874,6 +897,15 @@ describe('REBIRTH OS Firestore Security Rules (Emulator Suite)', () => {
         previousEventHash: 'GENESIS',
         schemaVersion: '1.0',
       });
+      okBatch.set(doc(orgA, 'auditLogs/audit-batch-1'), {
+        actorUid: 'orgA-admin',
+        organisationId: 'org-a',
+        action: 'PASSPORT_ISSUED',
+        targetCollection: 'passports',
+        targetId: 'pass-batch-ok',
+        metadata: { passportNumber: 'REB-NG-2026-BATCH001', resourceId: 'res-a' },
+        createdAt: NOW,
+      });
       await assertSucceeds(okBatch.commit());
 
       // Org B cannot forge an atomic batch targeting org-a's passport
@@ -891,6 +923,292 @@ describe('REBIRTH OS Firestore Security Rules (Emulator Suite)', () => {
         schemaVersion: '1.0',
       });
       await assertFails(badBatch.commit());
+    });
+
+    it('executes real runTransaction custody attestation, visibility toggle republish, and atomic admin verification', async () => {
+      const partner = testEnv.authenticatedContext('partner-user').firestore();
+      const orgA = testEnv.authenticatedContext('orgA-admin').firestore();
+      const ordinary = testEnv.authenticatedContext('ordinary-user').firestore();
+      const platAdmin = testEnv.authenticatedContext('plat-admin').firestore();
+
+      // 1. Partner atomically appends an ATTESTED custody event via runTransaction
+      await assertSucceeds(
+        runTransaction(partner, async (tx) => {
+          const pSnap = await tx.get(doc(partner, 'passports/pass-a'));
+          expect(pSnap.exists()).toBe(true);
+          tx.set(doc(partner, 'passports/pass-a/events/ev-attested'), {
+            passportId: 'pass-a',
+            eventType: 'COLLECTED',
+            previousCustodianId: 'org-a',
+            newCustodianId: 'partner-org',
+            actorUid: 'partner-user',
+            organisationId: 'org-a',
+            timestamp: NOW,
+            location: 'Dutse, Jigawa, NG',
+            evidenceReference: 'hs-1',
+            notes: 'Collected for repair.',
+            verificationLevel: 'ATTESTED',
+            previousEventHash: 'hash1',
+            eventHash: 'hash-att-2',
+            schemaVersion: '1.0',
+          });
+          tx.update(doc(partner, 'passports/pass-a'), {
+            currentStatus: 'COLLECTED',
+            currentCustodianId: 'partner-org',
+            verificationLevel: 'ATTESTED',
+            latestEventHash: 'hash-att-2',
+            updatedAt: NOW,
+          });
+          tx.set(doc(partner, 'publicPassports/REB-NG-2026-000001'), {
+            passportId: 'pass-a',
+            passportNumber: 'REB-NG-2026-000001',
+            resourceTitle: 'Org A Laptop',
+            categoryId: 'computers-laptops',
+            manufacturer: 'Dell',
+            model: 'Latitude 5420',
+            condition: 'MINOR_FAULT',
+            currentStatus: 'COLLECTED',
+            verificationLevel: 'ATTESTED',
+            finalOutcome: null,
+            createdAt: NOW,
+            updatedAt: NOW,
+          });
+          tx.set(doc(partner, 'publicPassports/REB-NG-2026-000001/events/ev-attested'), {
+            eventType: 'COLLECTED',
+            timestamp: NOW,
+            location: 'Dutse, Jigawa, NG',
+            verificationLevel: 'ATTESTED',
+            eventHash: 'hash-att-2',
+            previousEventHash: 'hash1',
+            schemaVersion: '1.0',
+          });
+          tx.set(doc(partner, 'auditLogs/log-tx-att'), {
+            actorUid: 'partner-user',
+            organisationId: 'org-a',
+            action: 'CUSTODY_EVENT_RECORDED',
+            targetCollection: 'passports/pass-a/events',
+            targetId: 'ev-attested',
+            metadata: { verificationLevel: 'ATTESTED' },
+            createdAt: NOW,
+          });
+        }),
+      );
+
+      // 2. Non-partner ordinary user attempting an ATTESTED transaction fails atomically
+      await assertFails(
+        runTransaction(ordinary, async (tx) => {
+          tx.set(doc(ordinary, 'passports/pass-a/events/ev-forged-att'), {
+            passportId: 'pass-a',
+            eventType: 'COLLECTED',
+            actorUid: 'ordinary-user',
+            organisationId: 'org-a',
+            timestamp: NOW,
+            location: 'Dutse',
+            verificationLevel: 'ATTESTED',
+            previousEventHash: 'hash-att-2',
+            eventHash: 'forged',
+            schemaVersion: '1.0',
+          });
+        }),
+      );
+
+      // 3. Toggle PUBLIC -> PRIVATE (deleting public doc & public event mirrors), then PRIVATE -> PUBLIC cleanly
+      await assertSucceeds(
+        runTransaction(orgA, async (tx) => {
+          const pSnap = await tx.get(doc(orgA, 'passports/pass-a'));
+          expect(pSnap.exists()).toBe(true);
+          tx.update(doc(orgA, 'passports/pass-a'), { publicVisibility: 'PRIVATE', updatedAt: NOW });
+          tx.delete(doc(orgA, 'publicPassports/REB-NG-2026-000001'));
+          tx.delete(doc(orgA, 'publicPassports/REB-NG-2026-000001/events/ev-1'));
+          tx.delete(doc(orgA, 'publicPassports/REB-NG-2026-000001/events/ev-attested'));
+          tx.set(doc(orgA, 'auditLogs/log-tx-priv'), {
+            actorUid: 'orgA-admin',
+            organisationId: 'org-a',
+            action: 'PASSPORT_VISIBILITY_UPDATED',
+            targetCollection: 'passports',
+            targetId: 'pass-a',
+            metadata: { publicVisibility: 'PRIVATE' },
+            createdAt: NOW,
+          });
+        }),
+      );
+
+      // Unauthorized user cannot delete a public event mirror even if parent public doc exists later
+      await assertFails(
+        deleteDoc(doc(ordinary, 'publicPassports/REB-NG-2026-000001/events/ev-1')),
+      );
+
+      await assertSucceeds(
+        runTransaction(orgA, async (tx) => {
+          const pSnap = await tx.get(doc(orgA, 'passports/pass-a'));
+          const existingEv1 = await tx.get(doc(orgA, 'publicPassports/REB-NG-2026-000001/events/ev-1'));
+          const existingEvAtt = await tx.get(
+            doc(orgA, 'publicPassports/REB-NG-2026-000001/events/ev-attested'),
+          );
+          expect(pSnap.data()?.publicVisibility).toBe('PRIVATE');
+          tx.update(doc(orgA, 'passports/pass-a'), { publicVisibility: 'PUBLIC', updatedAt: NOW });
+          tx.set(doc(orgA, 'publicPassports/REB-NG-2026-000001'), {
+            passportId: 'pass-a',
+            passportNumber: 'REB-NG-2026-000001',
+            resourceTitle: 'Org A Laptop',
+            categoryId: 'computers-laptops',
+            manufacturer: 'Dell',
+            model: 'Latitude 5420',
+            condition: 'MINOR_FAULT',
+            currentStatus: 'COLLECTED',
+            verificationLevel: 'ATTESTED',
+            finalOutcome: null,
+            createdAt: NOW,
+            updatedAt: NOW,
+          });
+          if (!existingEv1.exists()) {
+            tx.set(doc(orgA, 'publicPassports/REB-NG-2026-000001/events/ev-1'), {
+              eventType: 'REGISTERED',
+              timestamp: NOW,
+              location: 'Ikeja, Lagos, NG',
+              verificationLevel: 'RECORDED',
+              eventHash: 'hash1',
+              previousEventHash: 'GENESIS',
+              schemaVersion: '1.0',
+            });
+          }
+          if (!existingEvAtt.exists()) {
+            tx.set(doc(orgA, 'publicPassports/REB-NG-2026-000001/events/ev-attested'), {
+              eventType: 'COLLECTED',
+              timestamp: NOW,
+              location: 'Dutse, Jigawa, NG',
+              verificationLevel: 'ATTESTED',
+              eventHash: 'hash-att-2',
+              previousEventHash: 'hash1',
+              schemaVersion: '1.0',
+            });
+          }
+          tx.set(doc(orgA, 'auditLogs/log-tx-pub'), {
+            actorUid: 'orgA-admin',
+            organisationId: 'org-a',
+            action: 'PASSPORT_VISIBILITY_UPDATED',
+            targetCollection: 'passports',
+            targetId: 'pass-a',
+            metadata: { publicVisibility: 'PUBLIC' },
+            createdAt: NOW,
+          });
+        }),
+      );
+
+      // 3b. Non-partner orgA-admin publishes a previously PRIVATE passport containing an ATTESTED event (F-02c)
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const adminDb = ctx.firestore();
+        await setDoc(doc(adminDb, 'passports/pass-priv'), {
+          resourceId: 'res-a',
+          ownerUid: 'orgA-admin',
+          organisationId: 'org-a',
+          passportNumber: 'REB-NG-2026-PRIV001',
+          resourceTitle: 'Private Switch',
+          categoryId: 'networking',
+          manufacturer: 'Cisco',
+          model: '2960',
+          condition: 'MINOR_FAULT',
+          currentStatus: 'COLLECTED',
+          currentCustodianId: 'partner-org',
+          verificationLevel: 'ATTESTED',
+          finalOutcome: null,
+          publicVisibility: 'PRIVATE',
+          latestEventHash: 'hash-priv-att',
+          createdAt: NOW,
+          updatedAt: NOW,
+        });
+        await setDoc(doc(adminDb, 'passports/pass-priv/events/ev-priv-att'), {
+          passportId: 'pass-priv',
+          eventType: 'COLLECTED',
+          previousCustodianId: 'org-a',
+          newCustodianId: 'partner-org',
+          actorUid: 'partner-user',
+          organisationId: 'org-a',
+          timestamp: NOW,
+          location: 'Dutse, Jigawa, NG',
+          evidenceReference: 'slip-priv',
+          notes: 'Partner collected switch.',
+          verificationLevel: 'ATTESTED',
+          previousEventHash: 'GENESIS',
+          eventHash: 'hash-priv-att',
+          schemaVersion: '1.0',
+        });
+      });
+
+      await assertSucceeds(
+        runTransaction(orgA, async (tx) => {
+          const pSnap = await tx.get(doc(orgA, 'passports/pass-priv'));
+          const evPubSnap = await tx.get(
+            doc(orgA, 'publicPassports/REB-NG-2026-PRIV001/events/ev-priv-att'),
+          );
+          expect(pSnap.data()?.publicVisibility).toBe('PRIVATE');
+          expect(evPubSnap.exists()).toBe(false);
+          tx.update(doc(orgA, 'passports/pass-priv'), { publicVisibility: 'PUBLIC', updatedAt: NOW });
+          tx.set(doc(orgA, 'publicPassports/REB-NG-2026-PRIV001'), {
+            passportId: 'pass-priv',
+            passportNumber: 'REB-NG-2026-PRIV001',
+            resourceTitle: 'Private Switch',
+            categoryId: 'networking',
+            manufacturer: 'Cisco',
+            model: '2960',
+            condition: 'MINOR_FAULT',
+            currentStatus: 'COLLECTED',
+            verificationLevel: 'ATTESTED',
+            finalOutcome: null,
+            createdAt: NOW,
+            updatedAt: NOW,
+          });
+          tx.set(doc(orgA, 'publicPassports/REB-NG-2026-PRIV001/events/ev-priv-att'), {
+            eventType: 'COLLECTED',
+            timestamp: NOW,
+            location: 'Dutse, Jigawa, NG',
+            verificationLevel: 'ATTESTED',
+            eventHash: 'hash-priv-att',
+            previousEventHash: 'GENESIS',
+            schemaVersion: '1.0',
+          });
+          tx.set(doc(orgA, 'auditLogs/log-tx-priv-pub'), {
+            actorUid: 'orgA-admin',
+            organisationId: 'org-a',
+            action: 'PASSPORT_VISIBILITY_UPDATED',
+            targetCollection: 'passports',
+            targetId: 'pass-priv',
+            metadata: { publicVisibility: 'PUBLIC' },
+            createdAt: NOW,
+          });
+        }),
+      );
+
+      // 4. Platform admin atomically upgrades private & public passports to INDEPENDENTLY_VERIFIED
+      await assertSucceeds(
+        runTransaction(platAdmin, async (tx) => {
+          const pSnap = await tx.get(doc(platAdmin, 'passports/pass-a'));
+          const pubSnap = await tx.get(doc(platAdmin, 'publicPassports/REB-NG-2026-000001'));
+          expect(pSnap.exists() && pubSnap.exists()).toBe(true);
+          tx.update(doc(platAdmin, 'passports/pass-a'), {
+            verificationLevel: 'INDEPENDENTLY_VERIFIED',
+            updatedAt: NOW,
+          });
+          tx.update(doc(platAdmin, 'publicPassports/REB-NG-2026-000001'), {
+            verificationLevel: 'INDEPENDENTLY_VERIFIED',
+            updatedAt: NOW,
+          });
+          tx.set(doc(platAdmin, 'auditLogs/log-tx-indep'), {
+            actorUid: 'plat-admin',
+            organisationId: 'org-a',
+            action: 'PASSPORT_INDEPENDENTLY_VERIFIED',
+            targetCollection: 'passports',
+            targetId: 'pass-a',
+            metadata: { verificationLevel: 'INDEPENDENTLY_VERIFIED' },
+            createdAt: NOW,
+          });
+        }),
+      );
+
+      const verifiedPublic = await getDoc(
+        doc(testEnv.unauthenticatedContext().firestore(), 'publicPassports/REB-NG-2026-000001'),
+      );
+      expect(verifiedPublic.data()?.verificationLevel).toBe('INDEPENDENTLY_VERIFIED');
     });
   });
 
@@ -1007,13 +1325,33 @@ describe('REBIRTH OS Firestore Security Rules (Emulator Suite)', () => {
         }),
       );
 
-      // Platform admin can read & update support tickets and disputes
+      // Platform admin cannot write internalNotes onto user-readable ticket doc, must isolate to privateNotes subcollection
       await assertSucceeds(getDocs(collection(platAdmin, 'supportTickets')));
+      await assertFails(
+        updateDoc(doc(platAdmin, 'supportTickets/t-user'), {
+          status: 'RESOLVED',
+          internalNotes: 'Leaked onto parent doc',
+          resolutionSummary: 'Resolved.',
+        }),
+      );
       await assertSucceeds(
         updateDoc(doc(platAdmin, 'supportTickets/t-user'), {
           status: 'RESOLVED',
-          internalNotes: 'Verified offline.',
           resolutionSummary: 'Resolved by coordinator.',
+        }),
+      );
+      await assertSucceeds(
+        setDoc(doc(platAdmin, 'supportTickets/t-user/privateNotes/admin'), {
+          notes: 'Verified offline.',
+          updatedByUid: 'plat-admin',
+          updatedAt: NOW,
+        }),
+      );
+      // Ticket submitter is strictly denied read or write access to privateNotes
+      await assertFails(getDoc(doc(ordinary, 'supportTickets/t-user/privateNotes/admin')));
+      await assertFails(
+        setDoc(doc(ordinary, 'supportTickets/t-user/privateNotes/admin'), {
+          notes: 'Forged',
         }),
       );
       await assertSucceeds(getDocs(collection(platAdmin, 'disputes')));
