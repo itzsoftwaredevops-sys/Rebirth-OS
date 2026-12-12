@@ -1,7 +1,7 @@
 {
   "name": "rebirth-os",
   "private": true,
-  "version": "0.9.1",
+  "version": "0.9.2",
   "type": "module",
   "description": "REBIRTH OS — Circular-economy operating platform by Byzantine Nexus NG",
   "scripts": {
@@ -47,5 +47,8 @@
     "typescript": "^5.8.3",
     "vite": "^6.3.2",
     "vitest": "^3.1.2"
+  },
+  "overrides": {
+    "@grpc/grpc-js": "^1.14.7"
   }
 }
