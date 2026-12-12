@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   limit,
   orderBy,
@@ -129,10 +130,25 @@ export async function adminVerifyPassportIndependently(
   actorUid: string,
 ): Promise<void> {
   const { db } = getFirebaseServices();
-  await updateDoc(doc(db, 'passports', passportId), {
+  const now = new Date().toISOString();
+  const passportRef = doc(db, 'passports', passportId);
+  const passportSnap = await getDoc(passportRef);
+
+  await updateDoc(passportRef, {
     verificationLevel: 'INDEPENDENTLY_VERIFIED',
-    updatedAt: new Date().toISOString(),
+    updatedAt: now,
   });
+
+  if (passportSnap.exists()) {
+    const passportData = passportSnap.data() as Omit<DigitalRebirthPassport, 'id'>;
+    if (passportData.publicVisibility === 'PUBLIC') {
+      await updateDoc(doc(db, 'publicPassports', passportData.passportNumber), {
+        verificationLevel: 'INDEPENDENTLY_VERIFIED',
+        updatedAt: now,
+      }).catch(() => undefined);
+    }
+  }
+
   await recordAuditLog({
     actorUid,
     organisationId,

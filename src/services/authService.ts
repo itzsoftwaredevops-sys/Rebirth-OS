@@ -124,10 +124,7 @@ export async function updateUserProfile(
 
 export async function requestAccountDeletion(uid: string, reason: string): Promise<void> {
   const { db } = getFirebaseServices();
-  await updateDoc(doc(db, 'users', uid), {
-    status: 'DELETION_REQUESTED',
-    updatedAt: new Date().toISOString(),
-  });
+  // Log audit entry while account is still ACTIVE so Firestore rules permit the append-only write
   await recordAuditLog({
     actorUid: uid,
     organisationId: null,
@@ -135,5 +132,9 @@ export async function requestAccountDeletion(uid: string, reason: string): Promi
     targetCollection: 'users',
     targetId: uid,
     metadata: { reason: reason.trim().slice(0, 300) },
+  });
+  await updateDoc(doc(db, 'users', uid), {
+    status: 'DELETION_REQUESTED',
+    updatedAt: new Date().toISOString(),
   });
 }

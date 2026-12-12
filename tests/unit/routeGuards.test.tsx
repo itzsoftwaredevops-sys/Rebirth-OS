@@ -10,6 +10,18 @@ vi.mock('@/features/auth/AuthContext', () => ({
   useAuth: () => mockUseAuth(),
 }));
 
+const activeProfile: NonNullable<AuthContextValue['profile']> = {
+  uid: 'u1',
+  displayName: 'Test User',
+  email: 'test@example.com',
+  countryCode: 'NG',
+  locale: 'en-NG',
+  platformRole: 'USER',
+  status: 'ACTIVE',
+  createdAt: '2026-12-11T00:00:00Z',
+  updatedAt: '2026-12-11T00:00:00Z',
+};
+
 function baseAuth(overrides: Partial<AuthContextValue> = {}): AuthContextValue {
   return {
     firebaseUser: null,
@@ -18,7 +30,9 @@ function baseAuth(overrides: Partial<AuthContextValue> = {}): AuthContextValue {
     activeOrgId: null,
     activeMembership: null,
     loading: false,
+    sessionError: null,
     isSuspended: false,
+    isDeletionRequested: false,
     isPlatformAdmin: false,
     setActiveOrgId: vi.fn(),
     refreshSession: vi.fn().mockResolvedValue(undefined),
@@ -47,6 +61,7 @@ describe('AuthGuard and AdminGuard', () => {
     mockUseAuth.mockReturnValue(
       baseAuth({
         firebaseUser: { uid: 'u1' } as AuthContextValue['firebaseUser'],
+        profile: { ...activeProfile, status: 'SUSPENDED' },
         isSuspended: true,
       }),
     );
@@ -63,10 +78,53 @@ describe('AuthGuard and AdminGuard', () => {
     expect(screen.queryByText('Protected App')).not.toBeInTheDocument();
   });
 
+  it('blocks DELETION_REQUESTED accounts from accessing protected routes', () => {
+    mockUseAuth.mockReturnValue(
+      baseAuth({
+        firebaseUser: { uid: 'u1' } as AuthContextValue['firebaseUser'],
+        profile: { ...activeProfile, status: 'DELETION_REQUESTED' },
+        isDeletionRequested: true,
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/app']}>
+        <Routes>
+          <Route path="/app" element={<AuthGuard><div>Protected App</div></AuthGuard>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('Account Deletion Pending')).toBeInTheDocument();
+    expect(screen.queryByText('Protected App')).not.toBeInTheDocument();
+  });
+
+  it('blocks protected access when user profile failed to load', () => {
+    mockUseAuth.mockReturnValue(
+      baseAuth({
+        firebaseUser: { uid: 'u1' } as AuthContextValue['firebaseUser'],
+        profile: null,
+        sessionError: 'Unable to load your user profile from Firestore.',
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/app']}>
+        <Routes>
+          <Route path="/app" element={<AuthGuard><div>Protected App</div></AuthGuard>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('Profile Unavailable')).toBeInTheDocument();
+    expect(screen.queryByText('Protected App')).not.toBeInTheDocument();
+  });
+
   it('blocks non-admin users from AdminGuard routes', () => {
     mockUseAuth.mockReturnValue(
       baseAuth({
         firebaseUser: { uid: 'u1' } as AuthContextValue['firebaseUser'],
+        profile: activeProfile,
         isPlatformAdmin: false,
       }),
     );
@@ -87,6 +145,7 @@ describe('AuthGuard and AdminGuard', () => {
     mockUseAuth.mockReturnValue(
       baseAuth({
         firebaseUser: { uid: 'admin-1' } as AuthContextValue['firebaseUser'],
+        profile: { ...activeProfile, uid: 'admin-1', platformRole: 'SUPER_ADMIN' },
         isPlatformAdmin: true,
       }),
     );

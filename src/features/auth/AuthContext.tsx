@@ -24,7 +24,9 @@ export interface AuthContextValue {
   activeOrgId: string | null;
   activeMembership: UserOrganisationMembership | null;
   loading: boolean;
+  sessionError: string | null;
   isSuspended: boolean;
+  isDeletionRequested: boolean;
   isPlatformAdmin: boolean;
   setActiveOrgId: (orgId: string | null) => void;
   refreshSession: () => Promise<void>;
@@ -39,30 +41,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [memberships, setMemberships] = useState<UserOrganisationMembership[]>([]);
   const [activeOrgId, setActiveOrgId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionError, setSessionError] = useState<string | null>(null);
 
   const loadUserData = useCallback(async (user: FirebaseUser | null) => {
     if (!user) {
       setProfile(null);
       setMemberships([]);
       setActiveOrgId(null);
+      setSessionError(null);
       setLoading(false);
       return;
     }
 
+    setSessionError(null);
     try {
-      const [userProfile, userOrgs] = await Promise.all([
+      const [userProfile, orgResult] = await Promise.allSettled([
         getUserProfile(user.uid),
-        listUserOrganisations(user.uid).catch(() => []),
+        listUserOrganisations(user.uid),
       ]);
-      setProfile(userProfile);
-      setMemberships(userOrgs);
-      setActiveOrgId((prev) => {
-        if (prev && userOrgs.some((m) => m.organisation.id === prev)) return prev;
-        return userOrgs[0]?.organisation.id ?? null;
-      });
+
+      if (userProfile.status === 'fulfilled') {
+        setProfile(userProfile.value);
+      } else {
+        setProfile(null);
+        setSessionError('Unable to load your user profile from Firestore.');
+      }
+
+      if (orgResult.status === 'fulfilled') {
+        const userOrgs = orgResult.value;
+        setMemberships(userOrgs);
+        setActiveOrgId((prev) => {
+          if (prev && userOrgs.some((m) => m.organisation.id === prev)) return prev;
+          return userOrgs[0]?.organisation.id ?? null;
+        });
+      } else {
+        setMemberships([]);
+        setSessionError((prev) => prev ?? 'Unable to load organisation memberships.');
+      }
     } catch {
       setProfile(null);
       setMemberships([]);
+      setSessionError('Session verification failed. Please retry or sign in again.');
     } finally {
       setLoading(false);
     }
@@ -98,7 +117,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       activeOrgId,
       activeMembership,
       loading,
+      sessionError,
       isSuspended: profile?.status === 'SUSPENDED',
+      isDeletionRequested: profile?.status === 'DELETION_REQUESTED',
       isPlatformAdmin: isPlatformAdminRole(profile?.platformRole),
       setActiveOrgId,
       refreshSession,
@@ -111,6 +132,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       activeOrgId,
       activeMembership,
       loading,
+      sessionError,
       refreshSession,
       signOut,
     ],

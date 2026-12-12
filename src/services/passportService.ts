@@ -1,12 +1,14 @@
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
   limit,
   orderBy,
   query,
+  setDoc,
   updateDoc,
   where,
 } from 'firebase/firestore';
@@ -52,7 +54,7 @@ export interface PublicPassportProjection {
 
 /**
  * Strips all private identifiers (ownerUid, actorUid, organisationId, notes,
- * custodian UIDs) before rendering a public QR passport view.
+ * custodian UIDs) before rendering or storing a public QR passport view.
  */
 export function sanitizePublicPassport(
   passport: DigitalRebirthPassport,
@@ -78,6 +80,35 @@ export function sanitizePublicPassport(
       verificationLevel: ev.verificationLevel,
       eventHash: ev.eventHash,
     })),
+  };
+}
+
+function buildPublicPassportDoc(passport: DigitalRebirthPassport) {
+  return {
+    passportId: passport.id,
+    passportNumber: passport.passportNumber,
+    resourceTitle: passport.resourceTitle,
+    categoryId: passport.categoryId,
+    manufacturer: passport.manufacturer,
+    model: passport.model,
+    condition: passport.condition,
+    currentStatus: passport.currentStatus,
+    verificationLevel: passport.verificationLevel,
+    finalOutcome: passport.finalOutcome,
+    createdAt: passport.createdAt,
+    updatedAt: passport.updatedAt,
+  };
+}
+
+function buildPublicEventDoc(ev: Omit<CustodyEvent, 'id'>) {
+  return {
+    eventType: ev.eventType,
+    timestamp: ev.timestamp,
+    location: ev.location,
+    verificationLevel: ev.verificationLevel,
+    eventHash: ev.eventHash,
+    previousEventHash: ev.previousEventHash,
+    schemaVersion: ev.schemaVersion,
   };
 }
 
@@ -129,15 +160,29 @@ export async function issuePassportForResource(
   };
 
   const genesisHash = await computeCustodyEventHash(genesisBase);
+  const genesisEventData = { ...genesisBase, eventHash: genesisHash };
 
-  await addDoc(collection(db, 'passports', passportRef.id, 'events'), {
-    ...genesisBase,
-    eventHash: genesisHash,
-  });
+  const eventRef = await addDoc(
+    collection(db, 'passports', passportRef.id, 'events'),
+    genesisEventData,
+  );
 
   await updateDoc(doc(db, 'passports', passportRef.id), {
     latestEventHash: genesisHash,
   });
+
+  const issuedPassport: DigitalRebirthPassport = {
+    id: passportRef.id,
+    ...initialPassportData,
+    latestEventHash: genesisHash,
+  };
+
+  // Publish zero-PII public projection for QR lookup
+  await setDoc(doc(db, 'publicPassports', passportNumber), buildPublicPassportDoc(issuedPassport));
+  await setDoc(
+    doc(db, 'publicPassports', passportNumber, 'events', eventRef.id),
+    buildPublicEventDoc(genesisEventData),
+  );
 
   await recordAuditLog({
     actorUid,
@@ -148,11 +193,7 @@ export async function issuePassportForResource(
     metadata: { passportNumber, resourceId: resource.id },
   });
 
-  return {
-    id: passportRef.id,
-    ...initialPassportData,
-    latestEventHash: genesisHash,
-  };
+  return issuedPassport;
 }
 
 export async function listPassports(options: {
@@ -204,23 +245,43 @@ export async function getPublicPassportByNumber(
   passportNumber: string,
 ): Promise<PublicPassportProjection | null> {
   const { db } = getFirebaseServices();
-  const snap = await getDocs(
+  const normalized = passportNumber.trim().toUpperCase();
+  const publicSnap = await getDoc(doc(db, 'publicPassports', normalized));
+  if (!publicSnap.exists()) return null;
+
+  const data = publicSnap.data() as ReturnType<typeof buildPublicPassportDoc>;
+  const eventsSnap = await getDocs(
     query(
-      collection(db, 'passports'),
-      where('passportNumber', '==', passportNumber.trim().toUpperCase()),
-      where('publicVisibility', '==', 'PUBLIC'),
-      limit(1),
+      collection(db, 'publicPassports', normalized, 'events'),
+      orderBy('timestamp', 'asc'),
+      limit(100),
     ),
   );
 
-  if (snap.empty) return null;
-  const passportDoc = snap.docs[0];
-  const passport: DigitalRebirthPassport = {
-    id: passportDoc.id,
-    ...(passportDoc.data() as Omit<DigitalRebirthPassport, 'id'>),
+  return {
+    passportNumber: data.passportNumber,
+    resourceTitle: data.resourceTitle,
+    categoryId: data.categoryId,
+    manufacturer: data.manufacturer,
+    model: data.model,
+    condition: data.condition,
+    currentStatus: data.currentStatus,
+    verificationLevel: data.verificationLevel,
+    finalOutcome: data.finalOutcome,
+    createdAt: data.createdAt,
+    updatedAt: data.updatedAt,
+    timeline: eventsSnap.docs.map((d) => {
+      const ev = d.data() as ReturnType<typeof buildPublicEventDoc>;
+      return {
+        id: d.id,
+        eventType: ev.eventType,
+        timestamp: ev.timestamp,
+        location: ev.location,
+        verificationLevel: ev.verificationLevel,
+        eventHash: ev.eventHash,
+      };
+    }),
   };
-  const events = await listPassportEvents(passport.id);
-  return sanitizePublicPassport(passport, events);
 }
 
 const EVENT_TO_LIFECYCLE: Partial<Record<CustodyEvent['eventType'], ResourceLifecycleStatus>> = {
@@ -260,26 +321,48 @@ export async function appendCustodyEvent(options: {
   };
 
   const eventHash = await computeCustodyEventHash(eventBase);
+  const eventPayload = { ...eventBase, eventHash };
 
-  const eventRef = await addDoc(collection(db, 'passports', options.passport.id, 'events'), {
-    ...eventBase,
-    eventHash,
-  });
+  const eventRef = await addDoc(
+    collection(db, 'passports', options.passport.id, 'events'),
+    eventPayload,
+  );
 
   const nextStatus = EVENT_TO_LIFECYCLE[options.input.eventType] ?? options.passport.currentStatus;
+  const nextVerificationLevel =
+    options.verificationLevel === 'INDEPENDENTLY_VERIFIED' ||
+    (options.verificationLevel === 'ATTESTED' && options.passport.verificationLevel === 'RECORDED')
+      ? options.verificationLevel
+      : options.passport.verificationLevel;
+  const nextFinalOutcome = options.finalOutcome ?? options.passport.finalOutcome;
 
   await updateDoc(doc(db, 'passports', options.passport.id), {
     currentCustodianId: options.input.newCustodianId,
     currentStatus: nextStatus,
-    verificationLevel:
-      options.verificationLevel === 'INDEPENDENTLY_VERIFIED' ||
-      (options.verificationLevel === 'ATTESTED' && options.passport.verificationLevel === 'RECORDED')
-        ? options.verificationLevel
-        : options.passport.verificationLevel,
-    finalOutcome: options.finalOutcome ?? options.passport.finalOutcome,
+    verificationLevel: nextVerificationLevel,
+    finalOutcome: nextFinalOutcome,
     latestEventHash: eventHash,
     updatedAt: now,
   });
+
+  if (options.passport.publicVisibility === 'PUBLIC') {
+    const updatedPassport: DigitalRebirthPassport = {
+      ...options.passport,
+      currentStatus: nextStatus,
+      verificationLevel: nextVerificationLevel,
+      finalOutcome: nextFinalOutcome,
+      latestEventHash: eventHash,
+      updatedAt: now,
+    };
+    await setDoc(
+      doc(db, 'publicPassports', options.passport.passportNumber),
+      buildPublicPassportDoc(updatedPassport),
+    );
+    await setDoc(
+      doc(db, 'publicPassports', options.passport.passportNumber, 'events', eventRef.id),
+      buildPublicEventDoc(eventPayload),
+    );
+  }
 
   await recordAuditLog({
     actorUid: options.actorUid,
@@ -301,11 +384,36 @@ export async function togglePassportVisibility(
   actorUid: string,
 ): Promise<'PUBLIC' | 'PRIVATE'> {
   const { db } = getFirebaseServices();
+  const now = new Date().toISOString();
   const nextVisibility = passport.publicVisibility === 'PUBLIC' ? 'PRIVATE' : 'PUBLIC';
+
   await updateDoc(doc(db, 'passports', passport.id), {
     publicVisibility: nextVisibility,
-    updatedAt: new Date().toISOString(),
+    updatedAt: now,
   });
+
+  if (nextVisibility === 'PRIVATE') {
+    await deleteDoc(doc(db, 'publicPassports', passport.passportNumber)).catch(() => undefined);
+  } else {
+    const updatedPassport: DigitalRebirthPassport = {
+      ...passport,
+      publicVisibility: 'PUBLIC',
+      updatedAt: now,
+    };
+    await setDoc(
+      doc(db, 'publicPassports', passport.passportNumber),
+      buildPublicPassportDoc(updatedPassport),
+    );
+    const events = await listPassportEvents(passport.id);
+    for (const ev of events) {
+      const evRef = doc(db, 'publicPassports', passport.passportNumber, 'events', ev.id);
+      const existing = await getDoc(evRef);
+      if (!existing.exists()) {
+        await setDoc(evRef, buildPublicEventDoc(ev));
+      }
+    }
+  }
+
   await recordAuditLog({
     actorUid,
     organisationId: passport.organisationId,

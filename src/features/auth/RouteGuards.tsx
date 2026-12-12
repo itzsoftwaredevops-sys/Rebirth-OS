@@ -5,7 +5,16 @@ import { Button, Card, LoadingState } from '@/components/ui/primitives';
 import { useAuth } from './AuthContext';
 
 export function AuthGuard({ children }: { children: ReactNode }) {
-  const { firebaseUser, isSuspended, loading, signOut } = useAuth();
+  const {
+    firebaseUser,
+    profile,
+    isSuspended,
+    isDeletionRequested,
+    loading,
+    sessionError,
+    refreshSession,
+    signOut,
+  } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -40,11 +49,52 @@ export function AuthGuard({ children }: { children: ReactNode }) {
     );
   }
 
+  if (isDeletionRequested) {
+    return (
+      <div className="mx-auto max-w-lg px-6 py-20">
+        <Card className="border-amber-200 text-center">
+          <ShieldAlert className="mx-auto h-10 w-10 text-amber-700" aria-hidden="true" />
+          <h1 className="mt-4 text-lg font-semibold text-slate-900">Account Deletion Pending</h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Your account is scheduled for deletion and protected workspace actions are disabled.
+            Contact REBIRTH OS support if you need to restore access.
+          </p>
+          <div className="mt-6 flex justify-center">
+            <Button variant="outline" onClick={() => void signOut()}>
+              Sign out
+            </Button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
+  if (!profile) {
+    return (
+      <div className="mx-auto max-w-lg px-6 py-20">
+        <Card className="border-amber-200 text-center">
+          <ShieldAlert className="mx-auto h-10 w-10 text-amber-700" aria-hidden="true" />
+          <h1 className="mt-4 text-lg font-semibold text-slate-900">Profile Unavailable</h1>
+          <p className="mt-2 text-sm text-slate-600">
+            {sessionError ??
+              'Your account profile record could not be loaded. Retry or sign out and register again.'}
+          </p>
+          <div className="mt-6 flex justify-center gap-3">
+            <Button onClick={() => void refreshSession()}>Retry</Button>
+            <Button variant="outline" onClick={() => void signOut()}>
+              Sign out
+            </Button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
   return <>{children}</>;
 }
 
 export function AdminGuard({ children }: { children: ReactNode }) {
-  const { firebaseUser, isPlatformAdmin, isSuspended, loading } = useAuth();
+  const { firebaseUser, isPlatformAdmin, isSuspended, isDeletionRequested, loading } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -59,7 +109,7 @@ export function AdminGuard({ children }: { children: ReactNode }) {
     return <Navigate to="/auth/login" state={{ from: location.pathname }} replace />;
   }
 
-  if (isSuspended || !isPlatformAdmin) {
+  if (isSuspended || isDeletionRequested || !isPlatformAdmin) {
     return (
       <div className="mx-auto max-w-lg px-6 py-20">
         <Card className="border-amber-200 text-center">

@@ -85,6 +85,10 @@ export async function createTransactionEnquiry(options: {
   offerAmountMinor: number;
   notes: string;
 }): Promise<MarketplaceTransaction> {
+  if (options.buyerUid === options.listing.sellerUid) {
+    throw new Error('You cannot submit a buyer enquiry on your own listing.');
+  }
+
   const { db } = getFirebaseServices();
   const now = new Date().toISOString();
 
@@ -105,9 +109,10 @@ export async function createTransactionEnquiry(options: {
 
   const ref = await addDoc(collection(db, 'transactions'), payload);
 
+  // Scope buyer's audit entry to actorUid (organisationId: null) so buyers are not writing to seller's org audit log
   await recordAuditLog({
     actorUid: options.buyerUid,
-    organisationId: options.listing.organisationId,
+    organisationId: null,
     action: 'TRANSACTION_ENQUIRY_CREATED',
     targetCollection: 'transactions',
     targetId: ref.id,
@@ -122,22 +127,43 @@ export async function listTransactions(options: {
   organisationId: string | null;
 }): Promise<MarketplaceTransaction[]> {
   const { db } = getFirebaseServices();
-  const q = options.organisationId
-    ? query(
+
+  if (options.organisationId) {
+    const snap = await getDocs(
+      query(
         collection(db, 'transactions'),
         where('organisationId', '==', options.organisationId),
         orderBy('createdAt', 'desc'),
         limit(30),
-      )
-    : query(
+      ),
+    );
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MarketplaceTransaction, 'id'>) }));
+  }
+
+  const [buyerSnap, sellerSnap] = await Promise.all([
+    getDocs(
+      query(
         collection(db, 'transactions'),
         where('buyerUid', '==', options.uid),
         orderBy('createdAt', 'desc'),
         limit(30),
-      );
+      ),
+    ),
+    getDocs(
+      query(
+        collection(db, 'transactions'),
+        where('sellerUid', '==', options.uid),
+        orderBy('createdAt', 'desc'),
+        limit(30),
+      ),
+    ),
+  ]);
 
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MarketplaceTransaction, 'id'>) }));
+  const byId = new Map<string, MarketplaceTransaction>();
+  for (const d of [...buyerSnap.docs, ...sellerSnap.docs]) {
+    byId.set(d.id, { id: d.id, ...(d.data() as Omit<MarketplaceTransaction, 'id'>) });
+  }
+  return Array.from(byId.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 export async function transitionTransaction(options: {

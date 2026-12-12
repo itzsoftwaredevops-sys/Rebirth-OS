@@ -48,6 +48,11 @@ service cloud.firestore {
         && orgMemberRole(orgId) in ['ORGANIZATION_ADMIN', 'BUSINESS_OWNER'];
     }
 
+    function isPartnerMember(orgId) {
+      return isOrgMember(orgId)
+        && orgMemberRole(orgId) in ['RECOVERY_PARTNER', 'REPAIR_TECHNICIAN', 'REFURBISHER'];
+    }
+
     function canWriteOrgData(orgId) {
       return isOrgMember(orgId)
         && orgMemberRole(orgId) != 'AUDITOR';
@@ -69,6 +74,13 @@ service cloud.firestore {
       );
     }
 
+    // --- Collection Group: Organisation Memberships ---
+    // Enables listUserOrganisations() collectionGroup('members') query safely scoped to own uid
+    match /{path=**}/members/{memberUid} {
+      allow read: if isSignedIn()
+        && (request.auth.uid == resource.data.uid || request.auth.uid == memberUid || isPlatformAdmin());
+    }
+
     // --- Users ---
     match /users/{uid} {
       allow read: if isSignedIn() && (request.auth.uid == uid || isPlatformAdmin());
@@ -80,8 +92,13 @@ service cloud.firestore {
         && request.resource.data.platformRole == 'USER'
         && request.resource.data.status == 'ACTIVE';
 
-      // Users can update non-privileged profile fields only; admins can moderate status
-      allow update: if isPlatformAdmin()
+      // Only SUPER_ADMIN can change platformRole; PLATFORM_ADMIN can moderate status only
+      allow update: if isSuperAdmin()
+        || (
+          isPlatformAdmin()
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.platformRole == resource.data.platformRole
+        )
         || (
           isActiveUser()
           && request.auth.uid == uid
@@ -116,12 +133,17 @@ service cloud.firestore {
       match /members/{memberUid} {
         allow read: if isOrgMember(orgId) || (isSignedIn() && request.auth.uid == memberUid) || isPlatformAdmin();
 
-        // Creator can bootstrap their own ORGANIZATION_ADMIN membership; org admins manage members
+        // Creator can bootstrap their own ORGANIZATION_ADMIN membership; org admins cannot assign platform roles
         allow create: if isPlatformAdmin()
-          || isOrgAdmin(orgId)
+          || (
+            isOrgAdmin(orgId)
+            && request.resource.data.uid == memberUid
+            && !(request.resource.data.role in ['SUPER_ADMIN', 'PLATFORM_ADMIN'])
+          )
           || (
             isActiveUser()
             && request.auth.uid == memberUid
+            && request.resource.data.uid == memberUid
             && get(/databases/$(database)/documents/organisations/$(orgId)).data.createdByUid == request.auth.uid
             && request.resource.data.role == 'ORGANIZATION_ADMIN'
             && request.resource.data.membershipStatus == 'ACTIVE'
@@ -130,6 +152,7 @@ service cloud.firestore {
         allow update: if isPlatformAdmin()
           || (
             isOrgAdmin(orgId)
+            && request.resource.data.uid == resource.data.uid
             && !(request.resource.data.role in ['SUPER_ADMIN', 'PLATFORM_ADMIN'])
           );
 
@@ -149,7 +172,14 @@ service cloud.firestore {
           || canWriteOrgData(request.resource.data.organisationId)
         );
 
-      allow update: if canWriteOwnerOrOrg(resource.data.ownerUid, resource.data.organisationId);
+      allow update: if isPlatformAdmin()
+        || (
+          canWriteOwnerOrOrg(resource.data.ownerUid, resource.data.organisationId)
+          && request.resource.data.ownerUid == resource.data.ownerUid
+          && request.resource.data.organisationId == resource.data.organisationId
+          && request.resource.data.createdAt == resource.data.createdAt
+        );
+
       allow delete: if isPlatformAdmin();
     }
 
@@ -165,13 +195,13 @@ service cloud.firestore {
       allow update, delete: if isPlatformAdmin();
     }
 
-    // --- Digital Rebirth Passports & Append-Only Custody Events ---
+    // --- Digital Rebirth Passports (Private/Tenant-Scoped) & Append-Only Custody Events ---
     match /passports/{passportId} {
-      // Public QR passport view allowed ONLY when publicVisibility == 'PUBLIC'
-      allow read: if resource.data.publicVisibility == 'PUBLIC'
-        || isOwnerOrOrgMember(resource.data.ownerUid, resource.data.organisationId);
+      // Raw passport records contain ownerUid/organisationId/custodianId and are NEVER public
+      allow read: if isOwnerOrOrgMember(resource.data.ownerUid, resource.data.organisationId);
 
       allow create: if isActiveUser()
+        && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.verificationLevel == 'RECORDED'
         && (
           request.resource.data.organisationId == null
@@ -181,29 +211,123 @@ service cloud.firestore {
       allow update: if isPlatformAdmin()
         || (
           canWriteOwnerOrOrg(resource.data.ownerUid, resource.data.organisationId)
+          && request.resource.data.resourceId == resource.data.resourceId
+          && request.resource.data.ownerUid == resource.data.ownerUid
+          && request.resource.data.organisationId == resource.data.organisationId
+          && request.resource.data.passportNumber == resource.data.passportNumber
+          && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.verificationLevel != 'INDEPENDENTLY_VERIFIED'
+          && resource.data.verificationLevel != 'INDEPENDENTLY_VERIFIED'
+          && (
+            request.resource.data.verificationLevel == resource.data.verificationLevel
+            || request.resource.data.verificationLevel == 'RECORDED'
+            || (
+              request.resource.data.verificationLevel == 'ATTESTED'
+              && resource.data.organisationId != null
+              && isPartnerMember(resource.data.organisationId)
+            )
+          )
         );
 
       allow delete: if isSuperAdmin();
 
       match /events/{eventId} {
-        allow read: if get(/databases/$(database)/documents/passports/$(passportId)).data.publicVisibility == 'PUBLIC'
-          || isOwnerOrOrgMember(
-            get(/databases/$(database)/documents/passports/$(passportId)).data.ownerUid,
-            get(/databases/$(database)/documents/passports/$(passportId)).data.organisationId
-          );
+        allow read: if isOwnerOrOrgMember(
+          get(/databases/$(database)/documents/passports/$(passportId)).data.ownerUid,
+          get(/databases/$(database)/documents/passports/$(passportId)).data.organisationId
+        );
 
-        // Append-only for ordinary users; cannot self-assign INDEPENDENTLY_VERIFIED
+        // Append-only for ordinary users; ATTESTED restricted to verified/partner roles; INDEPENDENTLY_VERIFIED admin-only
         allow create: if isActiveUser()
           && request.resource.data.actorUid == request.auth.uid
           && (
             isPlatformAdmin()
             || (
-              request.resource.data.verificationLevel in ['RECORDED', 'ATTESTED']
-              && canWriteOwnerOrOrg(
+              canWriteOwnerOrOrg(
                 get(/databases/$(database)/documents/passports/$(passportId)).data.ownerUid,
                 get(/databases/$(database)/documents/passports/$(passportId)).data.organisationId
               )
+              && (
+                request.resource.data.verificationLevel == 'RECORDED'
+                || (
+                  request.resource.data.verificationLevel == 'ATTESTED'
+                  && get(/databases/$(database)/documents/passports/$(passportId)).data.organisationId != null
+                  && isPartnerMember(get(/databases/$(database)/documents/passports/$(passportId)).data.organisationId)
+                )
+              )
+            )
+          );
+
+        allow update, delete: if false;
+      }
+    }
+
+    // --- Sanitized Public QR Passport Projection (Zero PII, lookup by ID only) ---
+    match /publicPassports/{passportNumber} {
+      allow get: if true;
+      allow list: if false;
+
+      allow create, update: if isActiveUser()
+        && request.resource.data.keys().hasOnly([
+          'passportId',
+          'passportNumber',
+          'resourceTitle',
+          'categoryId',
+          'manufacturer',
+          'model',
+          'condition',
+          'currentStatus',
+          'verificationLevel',
+          'finalOutcome',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.passportNumber == passportNumber
+        && exists(/databases/$(database)/documents/passports/$(request.resource.data.passportId))
+        && get(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.passportNumber == passportNumber
+        && get(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.publicVisibility == 'PUBLIC'
+        && request.resource.data.verificationLevel == get(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.verificationLevel
+        && canWriteOwnerOrOrg(
+          get(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.ownerUid,
+          get(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.organisationId
+        );
+
+      allow delete: if isPlatformAdmin()
+        || (
+          isActiveUser()
+          && exists(/databases/$(database)/documents/passports/$(resource.data.passportId))
+          && canWriteOwnerOrOrg(
+            get(/databases/$(database)/documents/passports/$(resource.data.passportId)).data.ownerUid,
+            get(/databases/$(database)/documents/passports/$(resource.data.passportId)).data.organisationId
+          )
+        );
+
+      match /events/{eventId} {
+        allow read: if exists(/databases/$(database)/documents/publicPassports/$(passportNumber));
+
+        allow create: if isActiveUser()
+          && request.resource.data.keys().hasOnly([
+            'eventType',
+            'timestamp',
+            'location',
+            'verificationLevel',
+            'eventHash',
+            'previousEventHash',
+            'schemaVersion'
+          ])
+          && exists(/databases/$(database)/documents/publicPassports/$(passportNumber))
+          && exists(/databases/$(database)/documents/passports/$(get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId))
+          && canWriteOwnerOrOrg(
+            get(/databases/$(database)/documents/passports/$(get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.ownerUid,
+            get(/databases/$(database)/documents/passports/$(get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.organisationId
+          )
+          && (
+            request.resource.data.verificationLevel == 'RECORDED'
+            || isPlatformAdmin()
+            || (
+              request.resource.data.verificationLevel == 'ATTESTED'
+              && get(/databases/$(database)/documents/passports/$(get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.organisationId != null
+              && isPartnerMember(get(/databases/$(database)/documents/passports/$(get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.organisationId)
             )
           );
 
@@ -218,12 +342,23 @@ service cloud.firestore {
 
       allow create: if isActiveUser()
         && request.resource.data.sellerUid == request.auth.uid
+        && request.resource.data.askingPriceMinor is int
+        && request.resource.data.askingPriceMinor >= 0
         && (
           request.resource.data.organisationId == null
           || canWriteOrgData(request.resource.data.organisationId)
         );
 
-      allow update: if canWriteOwnerOrOrg(resource.data.sellerUid, resource.data.organisationId);
+      allow update: if isPlatformAdmin()
+        || (
+          canWriteOwnerOrOrg(resource.data.sellerUid, resource.data.organisationId)
+          && request.resource.data.sellerUid == resource.data.sellerUid
+          && request.resource.data.organisationId == resource.data.organisationId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.askingPriceMinor is int
+          && request.resource.data.askingPriceMinor >= 0
+        );
+
       allow delete: if isPlatformAdmin();
     }
 
@@ -237,14 +372,34 @@ service cloud.firestore {
       );
 
       allow create: if isActiveUser()
-        && request.resource.data.buyerUid == request.auth.uid;
+        && request.resource.data.buyerUid == request.auth.uid
+        && request.resource.data.buyerUid != request.resource.data.sellerUid
+        && request.resource.data.transactionStatus in ['RESERVED', 'IN_NEGOTIATION']
+        && request.resource.data.agreedAmountMinor is int
+        && request.resource.data.agreedAmountMinor >= 0
+        && exists(/databases/$(database)/documents/listings/$(request.resource.data.listingId))
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.status == 'PUBLISHED'
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.sellerUid == request.resource.data.sellerUid
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.organisationId == request.resource.data.organisationId;
 
-      allow update: if isActiveUser() && (
-        request.auth.uid == resource.data.buyerUid
-        || request.auth.uid == resource.data.sellerUid
-        || (resource.data.organisationId != null && canWriteOrgData(resource.data.organisationId))
-        || isPlatformAdmin()
-      );
+      allow update: if isActiveUser()
+        && request.resource.data.listingId == resource.data.listingId
+        && request.resource.data.buyerUid == resource.data.buyerUid
+        && request.resource.data.sellerUid == resource.data.sellerUid
+        && request.resource.data.organisationId == resource.data.organisationId
+        && request.resource.data.currencyCode == resource.data.currencyCode
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.agreedAmountMinor is int
+        && request.resource.data.agreedAmountMinor >= 0
+        && (
+          isPlatformAdmin()
+          || request.auth.uid == resource.data.sellerUid
+          || (resource.data.organisationId != null && canWriteOrgData(resource.data.organisationId))
+          || (
+            request.auth.uid == resource.data.buyerUid
+            && request.resource.data.transactionStatus != 'COMPLETED'
+          )
+        );
 
       allow delete: if isSuperAdmin();
     }
@@ -272,11 +427,20 @@ service cloud.firestore {
 
     // --- Impact Records ---
     match /impactRecords/{recordId} {
-      allow read: if resource.data.verificationLevel == 'INDEPENDENTLY_VERIFIED'
-        || isOwnerOrOrgMember(resource.data.actorUid, resource.data.organisationId);
+      allow read: if isOwnerOrOrgMember(resource.data.actorUid, resource.data.organisationId);
 
       allow create: if isActiveUser()
-        && (isPlatformAdmin() || request.resource.data.verificationLevel != 'INDEPENDENTLY_VERIFIED')
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.verifiedWeightGrams == null
+        && (
+          isPlatformAdmin()
+          || request.resource.data.verificationLevel == 'RECORDED'
+          || (
+            request.resource.data.verificationLevel == 'ATTESTED'
+            && request.resource.data.organisationId != null
+            && isPartnerMember(request.resource.data.organisationId)
+          )
+        )
         && (
           request.resource.data.organisationId == null
           || canWriteOrgData(request.resource.data.organisationId)
@@ -288,22 +452,31 @@ service cloud.firestore {
 
     // --- Supporting Collections ---
     match /notifications/{notificationId} {
-      allow read, update: if isActiveUser() && request.auth.uid == resource.data.recipientUid;
-      allow create: if isActiveUser();
+      allow read: if isActiveUser() && request.auth.uid == resource.data.recipientUid;
+      allow update: if isActiveUser()
+        && request.auth.uid == resource.data.recipientUid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow create: if isPlatformAdmin()
+        || (isActiveUser() && request.resource.data.recipientUid == request.auth.uid);
       allow delete: if isPlatformAdmin() || (isActiveUser() && request.auth.uid == resource.data.recipientUid);
     }
 
     match /invitations/{invitationId} {
       allow read: if isActiveUser() && (
-        request.auth.token.email == resource.data.inviteeEmail
+        (request.auth.token.email_verified == true && request.auth.token.email == resource.data.inviteeEmail)
         || isOrgAdmin(resource.data.organisationId)
         || isPlatformAdmin()
       );
       allow create: if isOrgAdmin(request.resource.data.organisationId) || isPlatformAdmin();
       allow update: if isActiveUser() && (
-        request.auth.token.email == resource.data.inviteeEmail
-        || isOrgAdmin(resource.data.organisationId)
+        isOrgAdmin(resource.data.organisationId)
         || isPlatformAdmin()
+        || (
+          request.auth.token.email_verified == true
+          && request.auth.token.email == resource.data.inviteeEmail
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status in ['ACCEPTED', 'REVOKED']
+        )
       );
       allow delete: if isOrgAdmin(resource.data.organisationId) || isPlatformAdmin();
     }
@@ -314,25 +487,53 @@ service cloud.firestore {
         || (resource.data.organisationId != null && isOrgMember(resource.data.organisationId))
         || isPlatformAdmin()
       );
-      allow create: if isActiveUser() && request.resource.data.reporterUid == request.auth.uid;
+      allow create: if isActiveUser()
+        && request.resource.data.reporterUid == request.auth.uid
+        && request.resource.data.status == 'OPEN'
+        && (
+          request.resource.data.organisationId == null
+          || isOrgMember(request.resource.data.organisationId)
+        );
       allow update: if isPlatformAdmin();
       allow delete: if isSuperAdmin();
     }
 
     match /supportTickets/{ticketId} {
-      allow create: if true;
+      allow create: if request.resource.data.keys().hasOnly([
+          'name', 'email', 'organisation', 'topic', 'message', 'userUid', 'status', 'createdAt'
+        ])
+        && request.resource.data.status == 'OPEN'
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 120
+        && request.resource.data.email is string
+        && request.resource.data.email.size() >= 3
+        && request.resource.data.email.size() <= 160
+        && request.resource.data.message is string
+        && request.resource.data.message.size() >= 10
+        && request.resource.data.message.size() <= 2000
+        && (
+          request.resource.data.userUid == null
+          || (isSignedIn() && request.resource.data.userUid == request.auth.uid)
+        );
       allow read, update: if isPlatformAdmin()
         || (isActiveUser() && resource.data.userUid == request.auth.uid);
       allow delete: if isSuperAdmin();
     }
 
-    // Append-only Audit Logs — immutable for everyone
+    // Append-only Audit Logs — immutable for everyone, tenant-scoped on create
     match /auditLogs/{logId} {
       allow read: if isPlatformAdmin()
         || (isActiveUser() && resource.data.actorUid == request.auth.uid)
         || (resource.data.organisationId != null && isOrgMember(resource.data.organisationId));
 
-      allow create: if isActiveUser() && request.resource.data.actorUid == request.auth.uid;
+      allow create: if isActiveUser()
+        && request.resource.data.actorUid == request.auth.uid
+        && (
+          request.resource.data.organisationId == null
+          || isOrgMember(request.resource.data.organisationId)
+          || isPlatformAdmin()
+        );
       allow update, delete: if false;
     }
 

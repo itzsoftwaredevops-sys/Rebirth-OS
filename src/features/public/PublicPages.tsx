@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   ArrowRight,
   Building2,
@@ -10,7 +11,10 @@ import {
   Store,
 } from 'lucide-react';
 import { PublicLayout } from '@/components/layout/PublicLayout';
-import { Badge, Card, EmptyState } from '@/components/ui/primitives';
+import { AlertBanner, Badge, Card, EmptyState, LoadingState } from '@/components/ui/primitives';
+import { getCategoryLabel } from '@/config/categories';
+import { formatMinorCurrency } from '@/domain/currency';
+import { listPublishedListings } from '@/services/marketplaceService';
 
 function PageHeader({
   eyebrow,
@@ -204,6 +208,11 @@ export function SolutionsPage() {
 }
 
 export function PublicMarketplacePage() {
+  const listingsQuery = useQuery({
+    queryKey: ['public-published-listings'],
+    queryFn: () => listPublishedListings(24),
+  });
+
   return (
     <PublicLayout>
       <PageHeader
@@ -212,18 +221,54 @@ export function PublicMarketplacePage() {
         description="Only explicitly published listings appear publicly. Private organisational records and personal contact details are never exposed."
       />
       <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-        <EmptyState
-          title="No published public listings yet"
-          description="Published circular electronics listings and verified recovery service offers will appear here once pilot sellers publish listings in Phase 6."
-          action={
-            <Link
-              to="/auth/register"
-              className="inline-flex h-10 items-center rounded-lg bg-emerald-800 px-4 text-sm font-medium text-white hover:bg-emerald-700"
-            >
-              Sign up to list or enquire
-            </Link>
-          }
-        />
+        {listingsQuery.isLoading ? (
+          <LoadingState message="Loading published circular listings..." />
+        ) : listingsQuery.isError ? (
+          <AlertBanner
+            tone="error"
+            message="Unable to load published marketplace listings right now. Please try again later."
+          />
+        ) : !listingsQuery.data?.length ? (
+          <EmptyState
+            title="No published public listings yet"
+            description="Published circular electronics listings and verified recovery service offers will appear here once pilot sellers publish listings."
+            action={
+              <Link
+                to="/auth/register"
+                className="inline-flex h-10 items-center rounded-lg bg-emerald-800 px-4 text-sm font-medium text-white hover:bg-emerald-700"
+              >
+                Sign up to list or enquire
+              </Link>
+            }
+          />
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {listingsQuery.data.map((item) => (
+              <Card key={item.id} className="flex flex-col justify-between gap-4">
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <Badge tone="sky">{item.listingType}</Badge>
+                    <span className="text-sm font-semibold text-emerald-800">
+                      {formatMinorCurrency(item.askingPriceMinor, item.currencyCode)}
+                    </span>
+                  </div>
+                  <h2 className="mt-2.5 text-base font-semibold text-slate-900">{item.title}</h2>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {getCategoryLabel(item.categoryId)} · {item.condition} · {item.region},{' '}
+                    {item.countryCode}
+                  </p>
+                  <p className="mt-2 line-clamp-3 text-sm text-slate-600">{item.description}</p>
+                </div>
+                <Link
+                  to="/auth/login"
+                  className="inline-flex h-9 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                >
+                  Sign in to Enquire
+                </Link>
+              </Card>
+            ))}
+          </div>
+        )}
       </div>
     </PublicLayout>
   );
