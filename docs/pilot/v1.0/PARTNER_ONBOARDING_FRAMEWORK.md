@@ -18,7 +18,7 @@
 | 7 | **Recycling organisations** | `RECOVERY_PARTNER` | Dismantling/material recovery; **mandatory** NESREA & state permit check if `handlesHazardous == true`. |
 | 8 | **Independent auditors / authorised reviewers** | `AUDITOR` (Org) / `PLATFORM_ADMIN` / `SUPER_ADMIN` | Org `AUDITOR` inspects org data read-only; `PLATFORM_ADMIN` / `SUPER_ADMIN` performs platform-level `INDEPENDENTLY_VERIFIED` and partner reviews. |
 
-> **Critical Governance Rule:** Completing a user signup, organisation creation, or partner application form **NEVER** makes an account or partner `VERIFIED`. Every partner begins as `PENDING` in Firestore (`partnerService.ts`) and can be promoted **only** by `PLATFORM_ADMIN` or `SUPER_ADMIN` (`firestore.rules` L418) after documentary & physical vetting.
+> **Critical Governance Rule:** Completing a user signup, organisation creation, or partner application form **NEVER** makes an account or partner `VERIFIED`. Every partner begins as `DRAFT` (or `SUBMITTED`) in Firestore (`partnerService.ts`) and can transition to `VERIFIED` **only** from `UNDER_REVIEW` by a non-member `PLATFORM_ADMIN` or `SUPER_ADMIN` (`firebase/firestore.rules`) after documentary & physical vetting.
 
 ---
 
@@ -47,19 +47,19 @@
 
 ---
 
-## 3. Partner Lifecycle Statuses (Operational Model vs Existing Schema)
+## 3. Partner Lifecycle Statuses (Reconciled With Phase 2 & Phase 3B Implementation)
 
-Because Pilot v1.0 preserves the deployed `v0.9.2` Firestore rules (`VerificationStatus = 'PENDING' | 'VERIFIED' | 'REJECTED' | 'SUSPENDED'`), operational statuses map cleanly onto the live system today while flagging UI/schema expansion for Phase 2:
+> **Reconciliation Note (`GOV-02`):** At Phase 1 baseline (`v0.9.2`), `VerificationStatus` had 4 database states (`PENDING | VERIFIED | REJECTED | SUSPENDED`). Phase 2 and Phase 3B implemented the full 7-state model in `PartnerVerificationStatus` (`src/domain/types.ts`), `PARTNER_VERIFICATION_TRANSITIONS` (`src/domain/lifecycle.ts`), `adminTransitionPartnerStatus()` (`src/services/adminService.ts`), and `firebase/firestore.rules` (enforcing `UNDER_REVIEW -> VERIFIED`, non-self-approval, and mandatory 5-character reasons on `REJECTED`/`SUSPENDED`).
 
-| Operational Status | Definition & Gate | Current v0.9.2 System Representation | Existing vs Proposed |
+| Operational Status | Definition & Gate | Current Local System Representation | Implementation Status |
 | :--- | :--- | :--- | :--- |
-| **`DRAFT`** | Partner preparing dossier offline prior to portal submission. | Pre-submission (checklist/packet completed outside app before `/app/partners` form submit). | **Planned (Offline) / Proposed DB state (Phase 2)** |
-| **`SUBMITTED`** | Organisation has submitted `/app/partners` application form (`PENDING`). | `partners/{id}.verificationStatus == 'PENDING'`. | **Existing Verified** |
-| **`UNDER_REVIEW`** | Admin has opened offline vetting & permit verification against checklist. | Tracked via admin review log while record stays `PENDING` in Firestore until approved/rejected. | **Planned (SOP) / Proposed DB enum (Phase 2)** |
-| **`VERIFIED`** | All evidence verified; 1-year `verificationExpiresAt` set; eligible for matching (`matching.ts`). | `verificationStatus == 'VERIFIED'` + future `verificationExpiresAt`. | **Existing Verified** |
-| **`REJECTED`** | Failed vetting or missing required permits (`adminSetPartnerVerification(..., 'REJECTED')`). | `verificationStatus == 'REJECTED'` (excluded from matching & directory). | **Existing Verified** |
-| **`SUSPENDED`** | Verified partner temporarily halted due to safety incident, dispute, or credential concern. | `verificationStatus == 'SUSPENDED'` via new `Suspend` button in `AdminPartnersPage` (P1 guardrail added in Phase 1). | **Existing Verified (New UI control in Phase 1)** |
-| **`EXPIRED`** | 1-year `verificationExpiresAt` elapsed without renewal audit. | Dynamically excluded in both `scoreRecoveryPartner` (`matching.ts`) and `listVerifiedPartners` (`partnerService.ts`). | **Existing Verified (Runtime check added in Phase 1)** |
+| **`DRAFT`** | Partner preparing dossier before formal review submission. | `partners/{id}.verificationStatus == 'DRAFT'` (`normalizePartnerVerificationStatus` handles legacy `'PENDING'` as `'SUBMITTED'`). | **Implemented (Local Phase 2/3B)** |
+| **`SUBMITTED`** | Organisation has submitted `/app/partners` application form. | `partners/{id}.verificationStatus == 'SUBMITTED'`. | **Implemented (Local Phase 2/3B)** |
+| **`UNDER_REVIEW`** | Admin has opened offline vetting & permit verification against checklist. | `partners/{id}.verificationStatus == 'UNDER_REVIEW'` (required predecessor before `VERIFIED` in `firestore.rules`). | **Implemented (Local Phase 2/3B)** |
+| **`VERIFIED`** | All evidence verified; 1-year `verificationExpiresAt` set; eligible for matching (`matching.ts`). | `verificationStatus == 'VERIFIED'` + future `verificationExpiresAt` + `!isOrgMember(orgId)` check. | **Verified** |
+| **`REJECTED`** | Failed vetting or missing required permits (`statusReason.length >= 5` required). | `verificationStatus == 'REJECTED'` (excluded from matching & directory). | **Verified** |
+| **`SUSPENDED`** | Verified partner temporarily halted (`statusReason.length >= 5` required). | `verificationStatus == 'SUSPENDED'` via `AdminPartnersPage`. | **Verified** |
+| **`EXPIRED`** | 1-year `verificationExpiresAt` elapsed without renewal audit. | `PartnerVerificationStatus = 'EXPIRED'` + runtime expiry check in `scoreRecoveryPartner` & `listVerifiedPartners`. | **Verified** |
 
 ---
 

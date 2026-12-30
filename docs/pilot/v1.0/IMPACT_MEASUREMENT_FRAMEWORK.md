@@ -47,5 +47,5 @@ REBIRTH OS **does NOT claim avoided CO2e emissions** in Pilot v1.0. Before any f
 
 ## 4. Implementation Status & Gap Flag
 
-- **Existing Verified:** `deduplicateImpactRecords()`, `aggregateImpactRecords()`, 3-tier counters, weight separation, formula-injection-safe CSV export (`tests/unit/impact.test.ts` `3/3`).
-- **Identified P1 Gap:** `AdminPassportsPage` supports upgrading `passports` to `INDEPENDENTLY_VERIFIED`, whereas `impactRecords` currently lacks an admin review UI tab to review & upgrade `impactRecords/{id}.verificationLevel` and populate `verifiedWeightGrams` (see `PILOT_IMPLEMENTATION_GAP_ANALYSIS.md`).
+- **Existing Verified (`MET-01`, Phase 2 + Phase 3B Local):** `deduplicateImpactRecords()`, `aggregateImpactRecords()`, 3-tier counters, positive integer mass enforcement (`measuredWeightGrams` & `verifiedWeightGrams`), documentary evidence (`evidenceReference >= 3`) prerequisite for `APPROVED`, formula-injection-safe Net & Full Audit CSV exports (`tests/unit/impact.test.ts`), and `/admin/impact` admin review queue (`AdminImpactReviewPage`) with monotonic `reviewHistory` & self-approval block enforced in `firebase/firestore.rules`.
+- **Remaining Operational / External Gate:** Pilot v1.0 still contains **`0` verified physical outcomes**; external weighbridge receipts remain offline evidence verified manually by `PLATFORM_ADMIN` / `SUPER_ADMIN` before approving claims.
