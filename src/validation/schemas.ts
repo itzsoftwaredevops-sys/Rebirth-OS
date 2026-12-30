@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { detectPublicPiiIndicators } from '@/domain/privacy';
 import { ORG_ASSIGNABLE_ROLES } from '@/domain/roles';
 
 export const countryCodeSchema = z
@@ -25,6 +26,10 @@ export const registerAccountSchema = z.object({
   acceptedTerms: z.literal(true, {
     error: 'You must accept the Terms of Service and Privacy Policy',
   }),
+});
+
+export const completeIncompleteRegistrationSchema = registerAccountSchema.omit({
+  password: true,
 });
 
 export const loginSchema = z.object({
@@ -63,11 +68,37 @@ export const evidenceReferenceSchema = z.object({
 });
 
 export const resourceRegistrationSchema = z.object({
-  title: z.string().trim().min(3, 'Resource name must be at least 3 characters').max(140),
+  title: z
+    .string()
+    .trim()
+    .min(3, 'Resource name must be at least 3 characters')
+    .max(140)
+    .refine(
+      (val) => !detectPublicPiiIndicators(val).some((f) => ['EMAIL_ADDRESS', 'PHONE_NUMBER', 'GPS_COORDINATES', 'CONTACT_PROMPT'].includes(f)),
+      'Resource name must not include personal email addresses, phone numbers, or GPS coordinates',
+    ),
   description: z.string().trim().min(10, 'Provide at least 10 characters of description').max(2000),
   categoryId: z.string().trim().min(1, 'Category is required'),
-  manufacturer: z.string().trim().max(80).nullable().optional(),
-  model: z.string().trim().max(80).nullable().optional(),
+  manufacturer: z
+    .string()
+    .trim()
+    .max(80)
+    .refine(
+      (val) => !val || detectPublicPiiIndicators(val).length === 0,
+      'Manufacturer must not contain emails, phones, handles, URLs, or street addresses',
+    )
+    .nullable()
+    .optional(),
+  model: z
+    .string()
+    .trim()
+    .max(80)
+    .refine(
+      (val) => !val || detectPublicPiiIndicators(val).length === 0,
+      'Model must not contain emails, phones, handles, URLs, or street addresses',
+    )
+    .nullable()
+    .optional(),
   condition: z.enum([
     'WORKING',
     'MINOR_FAULT',
@@ -118,7 +149,15 @@ export const custodyEventInputSchema = z.object({
     'CUSTODY_TRANSFERRED',
   ]),
   newCustodianId: z.string().trim().min(1, 'New custodian is required'),
-  location: z.string().trim().min(2, 'Location is required').max(140),
+  location: z
+    .string()
+    .trim()
+    .min(2, 'Location (City, State/Region, Country) is required')
+    .max(140)
+    .refine(
+      (val) => detectPublicPiiIndicators(val).length === 0,
+      'Use coarse City, State/Region, Country granularity only (no emails, phones, coordinates, or street addresses)',
+    ),
   evidenceReference: z.string().trim().max(300).nullable().optional(),
   notes: z.string().trim().min(3, 'Provide brief event notes').max(1000),
 });
@@ -142,6 +181,7 @@ export const marketplaceListingSchema = z.object({
 });
 
 export type RegisterAccountInput = z.infer<typeof registerAccountSchema>;
+export type CompleteIncompleteRegistrationInput = z.infer<typeof completeIncompleteRegistrationSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type CreateOrganisationInput = z.infer<typeof createOrganisationSchema>;
 export type InviteMemberInput = z.infer<typeof inviteMemberSchema>;

@@ -155,9 +155,24 @@ export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
 
 export function LoadingState({ message = 'Loading...' }: { message?: string }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-white p-10 text-center">
-      <Loader2 className="h-6 w-6 animate-spin text-emerald-700" aria-hidden="true" />
-      <p className="mt-3 text-sm text-slate-600">{message}</p>
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      className="flex flex-col items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white px-6 py-7 text-center"
+    >
+      <div className="inline-flex items-center gap-2.5">
+        <img
+          src="/brand/rebirth-os-icon.webp"
+          alt=""
+          aria-hidden="true"
+          width={256}
+          height={256}
+          className="h-7 w-7 object-contain"
+        />
+        <Loader2 className="h-5 w-5 animate-spin text-emerald-700" aria-hidden="true" />
+      </div>
+      <p className="text-sm font-medium text-slate-700">{message}</p>
     </div>
   );
 }

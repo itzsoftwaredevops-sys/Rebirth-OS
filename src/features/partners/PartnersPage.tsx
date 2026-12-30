@@ -13,6 +13,7 @@ import {
   Select,
 } from '@/components/ui/primitives';
 import { EEE_CATEGORIES } from '@/config/categories';
+import { formatEnumLabel } from '@/domain/displayLabels';
 import { normalizePartnerVerificationStatus } from '@/domain/lifecycle';
 import { rankRecoveryPartners } from '@/domain/matching';
 import { isOrgAdminRole } from '@/domain/roles';
@@ -219,7 +220,7 @@ export function PartnersPage() {
                   <div key={p.id} className="rounded-lg border border-slate-200 p-4 text-sm">
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-slate-900">{p.organisationName}</span>
-                      <Badge tone="emerald">{p.partnerType}</Badge>
+                      <Badge tone="emerald">{formatEnumLabel(p.partnerType)}</Badge>
                     </div>
                     <p className="mt-1 text-xs text-slate-500">
                       Regions: {p.serviceRegions.join(', ')} ({p.countryCode})
@@ -254,7 +255,7 @@ export function PartnersPage() {
                         : 'amber'
                   }
                 >
-                  {existingOrgStatus}
+                  {formatEnumLabel(existingOrgStatus)}
                 </Badge>
               )}
             </div>

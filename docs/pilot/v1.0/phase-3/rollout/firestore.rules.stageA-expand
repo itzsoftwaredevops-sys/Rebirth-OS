@@ -1,0 +1,1126 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // --- Helper Functions ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc(uid) {
+      return get(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function isActiveUser() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && userDoc(request.auth.uid).data.status == 'ACTIVE';
+    }
+
+    function isSuperAdmin() {
+      return isActiveUser()
+        && userDoc(request.auth.uid).data.platformRole == 'SUPER_ADMIN';
+    }
+
+    function isPlatformAdmin() {
+      return isActiveUser()
+        && userDoc(request.auth.uid).data.platformRole in ['SUPER_ADMIN', 'PLATFORM_ADMIN'];
+    }
+
+    function memberPath(orgId, uid) {
+      return /databases/$(database)/documents/organisations/$(orgId)/members/$(uid);
+    }
+
+    function isOrgMember(orgId) {
+      return isActiveUser()
+        && orgId != null
+        && exists(memberPath(orgId, request.auth.uid))
+        && get(memberPath(orgId, request.auth.uid)).data.membershipStatus == 'ACTIVE';
+    }
+
+    function orgMemberRole(orgId) {
+      return get(memberPath(orgId, request.auth.uid)).data.role;
+    }
+
+    function isOrgAdmin(orgId) {
+      return isOrgMember(orgId)
+        && orgMemberRole(orgId) in ['ORGANIZATION_ADMIN', 'BUSINESS_OWNER'];
+    }
+
+    function isPartnerMember(orgId) {
+      return isOrgMember(orgId)
+        && orgMemberRole(orgId) in ['RECOVERY_PARTNER', 'REPAIR_TECHNICIAN', 'REFURBISHER'];
+    }
+
+    function canWriteOrgData(orgId) {
+      return isOrgMember(orgId)
+        && orgMemberRole(orgId) != 'AUDITOR';
+    }
+
+    function isOwnerOrOrgMember(ownerUid, orgId) {
+      return isActiveUser() && (
+        isPlatformAdmin()
+        || request.auth.uid == ownerUid
+        || (orgId != null && isOrgMember(orgId))
+      );
+    }
+
+    function canWriteOwnerOrOrg(ownerUid, orgId) {
+      return isActiveUser() && (
+        request.auth.uid == ownerUid
+        || (orgId != null && canWriteOrgData(orgId))
+        || isPlatformAdmin()
+      );
+    }
+
+    function hasTrimmedMin(val, minLen) {
+      return val is string && val.trim().size() >= minLen;
+    }
+
+    function preservesOriginalTermsAcceptedAt() {
+      return ('termsAcceptedAt' in resource.data)
+        ? ('termsAcceptedAt' in request.resource.data && request.resource.data.termsAcceptedAt == resource.data.termsAcceptedAt)
+        : !('termsAcceptedAt' in request.resource.data);
+    }
+
+    function hasNoPublicPiiPattern(val) {
+      return val == null
+        || (
+          val is string
+          && !val.matches('(?s).*@.*')
+          && !val.matches('(?si).*[a-z][a-z0-9+.-]*\\s*:\\s*//.*')
+          && !val.matches('(?si).*(^|[^a-z0-9])(?:mailto|tel|sms|javascript|vbscript|data)\\s*:.*')
+          && !val.matches('(?si).*www\\s*\\..*')
+          && !val.matches('(?si).*(?:wa\\.me|t\\.me|bit\\.ly|tinyurl\\.com)/.*')
+          && !val.matches('(?s)(^|.*[^0-9.])[+-]?(?:[0-8]?[0-9]|90)\\.[0-9]{2,}\\s*[,;\\s]\\s*[+-]?(?:1[0-7][0-9]|180|[0-9]?[0-9])\\.[0-9]{2,}([^0-9.].*|$)')
+          && !val.matches("(?si).*[0-9]{1,3}°\\s*[0-9]{1,2}'\\s*[0-9]{1,2}(\\.[0-9]+)?\"\\s*[ns].*")
+          && !val.matches('(?s).*\\+?[0-9][0-9\\s()./-]{6,}[0-9].*')
+        );
+    }
+
+    function isPubliclyReadableBackingPassport(passportNumber, passportId) {
+      return passportId is string
+        && exists(/databases/$(database)/documents/passports/$(passportId))
+        && get(/databases/$(database)/documents/passports/$(passportId)).data.passportNumber == passportNumber
+        && get(/databases/$(database)/documents/passports/$(passportId)).data.publicVisibility == 'PUBLIC'
+        && !(get(/databases/$(database)/documents/passports/$(passportId)).data.currentStatus in ['CANCELLED', 'SUSPENDED', 'REVOKED']);
+    }
+
+    function isNotIndependentlyVerified(passportId) {
+      return (!exists(/databases/$(database)/documents/passports/$(passportId))
+          || get(/databases/$(database)/documents/passports/$(passportId)).data.verificationLevel != 'INDEPENDENTLY_VERIFIED')
+        && getAfter(/databases/$(database)/documents/passports/$(passportId)).data.verificationLevel != 'INDEPENDENTLY_VERIFIED';
+    }
+
+    function isValidLifecycleTransition(fromStatus, toStatus) {
+      return fromStatus == toStatus
+        || (fromStatus == 'REGISTERED' && toStatus in ['ASSESSED', 'CANCELLED', 'SUSPENDED'])
+        || (fromStatus == 'ASSESSED' && toStatus in ['LISTED', 'MATCHED', 'UNRECOVERABLE', 'CANCELLED', 'SUSPENDED'])
+        || (fromStatus == 'LISTED' && toStatus in ['MATCHED', 'CANCELLED', 'SUSPENDED'])
+        || (fromStatus == 'MATCHED' && toStatus in ['COLLECTED', 'LISTED', 'DISPUTED', 'CANCELLED', 'SUSPENDED'])
+        || (fromStatus == 'COLLECTED' && toStatus in ['IN_PROCESSING', 'DISPUTED', 'SUSPENDED'])
+        || (fromStatus == 'IN_PROCESSING' && toStatus in ['RECOVERED', 'UNRECOVERABLE', 'DISPUTED', 'SUSPENDED'])
+        || (fromStatus == 'DISPUTED' && toStatus in ['MATCHED', 'COLLECTED', 'IN_PROCESSING', 'RECOVERED', 'UNRECOVERABLE', 'CANCELLED', 'SUSPENDED'])
+        || (fromStatus == 'SUSPENDED' && toStatus in ['REGISTERED', 'ASSESSED', 'LISTED', 'MATCHED', 'COLLECTED', 'IN_PROCESSING', 'CANCELLED']);
+    }
+
+    function normalizePartnerStatus(status) {
+      return status == 'PENDING' ? 'SUBMITTED' : status;
+    }
+
+    function isValidPartnerTransition(fromStatus, toStatus) {
+      return normalizePartnerStatus(fromStatus) == toStatus
+        || (normalizePartnerStatus(fromStatus) == 'DRAFT' && toStatus == 'SUBMITTED')
+        || (normalizePartnerStatus(fromStatus) == 'SUBMITTED' && toStatus in ['UNDER_REVIEW', 'REJECTED'])
+        || (normalizePartnerStatus(fromStatus) == 'UNDER_REVIEW' && toStatus in ['VERIFIED', 'REJECTED'])
+        || (normalizePartnerStatus(fromStatus) == 'VERIFIED' && toStatus in ['SUSPENDED', 'EXPIRED', 'UNDER_REVIEW'])
+        || (normalizePartnerStatus(fromStatus) == 'REJECTED' && toStatus in ['SUBMITTED', 'UNDER_REVIEW'])
+        || (normalizePartnerStatus(fromStatus) == 'SUSPENDED' && toStatus in ['UNDER_REVIEW', 'REJECTED'])
+        || (normalizePartnerStatus(fromStatus) == 'EXPIRED' && toStatus in ['SUBMITTED', 'UNDER_REVIEW']);
+    }
+
+    // --- Collection Group: Organisation Memberships ---
+    // Enables listUserOrganisations() collectionGroup('members') query safely scoped to own uid
+    match /{path=**}/members/{memberUid} {
+      allow read: if isSignedIn()
+        && (request.auth.uid == resource.data.uid || request.auth.uid == memberUid || isPlatformAdmin());
+    }
+
+    // --- Users ---
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isPlatformAdmin());
+
+      // Stage A Expand (backward-compatible with live 2feb021 signup while validating new policyAcceptances writes when present)
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.platformRole == 'USER'
+        && request.resource.data.status == 'ACTIVE'
+        && (
+          !('termsAcceptedAt' in request.resource.data)
+          || (
+            request.resource.data.termsAcceptedAt == request.time
+            && hasTrimmedMin(request.resource.data.termsAcceptedVersion, 3)
+            && request.resource.data.termsAcceptedVersion.size() <= 64
+            && hasTrimmedMin(request.resource.data.privacyAcceptedVersion, 3)
+            && request.resource.data.privacyAcceptedVersion.size() <= 64
+            && hasTrimmedMin(request.resource.data.latestPolicyAcceptanceId, 1)
+            && (!('latestPolicyAcceptedAt' in request.resource.data) || request.resource.data.latestPolicyAcceptedAt == request.time)
+            && existsAfter(/databases/$(database)/documents/users/$(uid)/policyAcceptances/$(request.resource.data.latestPolicyAcceptanceId))
+            && getAfter(/databases/$(database)/documents/users/$(uid)/policyAcceptances/$(request.resource.data.latestPolicyAcceptanceId)).data.uid == uid
+            && getAfter(/databases/$(database)/documents/users/$(uid)/policyAcceptances/$(request.resource.data.latestPolicyAcceptanceId)).data.termsVersion == request.resource.data.termsAcceptedVersion
+            && getAfter(/databases/$(database)/documents/users/$(uid)/policyAcceptances/$(request.resource.data.latestPolicyAcceptanceId)).data.privacyVersion == request.resource.data.privacyAcceptedVersion
+            && getAfter(/databases/$(database)/documents/users/$(uid)/policyAcceptances/$(request.resource.data.latestPolicyAcceptanceId)).data.source == 'REGISTRATION'
+          )
+        );
+
+      // Only SUPER_ADMIN can change platformRole; original termsAcceptedAt cannot be deleted or forged (B-3)
+      allow update: if isSuperAdmin()
+          && preservesOriginalTermsAcceptedAt()
+        || (
+          isPlatformAdmin()
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.platformRole == resource.data.platformRole
+          && preservesOriginalTermsAcceptedAt()
+        )
+        || (
+          isActiveUser()
+          && request.auth.uid == uid
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.platformRole == resource.data.platformRole
+          && preservesOriginalTermsAcceptedAt()
+          && (
+            request.resource.data.status == resource.data.status
+            || request.resource.data.status == 'DELETION_REQUESTED'
+          )
+          && (
+            (
+              request.resource.data.get('termsAcceptedVersion', null) == resource.data.get('termsAcceptedVersion', null)
+              && request.resource.data.get('privacyAcceptedVersion', null) == resource.data.get('privacyAcceptedVersion', null)
+              && request.resource.data.get('latestPolicyAcceptanceId', null) == resource.data.get('latestPolicyAcceptanceId', null)
+              && request.resource.data.get('latestPolicyAcceptedAt', null) == resource.data.get('latestPolicyAcceptedAt', null)
+            )
+            || (
+              hasTrimmedMin(request.resource.data.termsAcceptedVersion, 3)
+              && request.resource.data.termsAcceptedVersion.size() <= 64
+              && hasTrimmedMin(request.resource.data.privacyAcceptedVersion, 3)
+              && request.resource.data.privacyAcceptedVersion.size() <= 64
+              && hasTrimmedMin(request.resource.data.latestPolicyAcceptanceId, 1)
+              && request.resource.data.latestPolicyAcceptedAt == request.time
+              && !exists(/databases/$(database)/documents/users/$(uid)/policyAcceptances/$(request.resource.data.latestPolicyAcceptanceId))
+              && existsAfter(/databases/$(database)/documents/users/$(uid)/policyAcceptances/$(request.resource.data.latestPolicyAcceptanceId))
+              && getAfter(/databases/$(database)/documents/users/$(uid)/policyAcceptances/$(request.resource.data.latestPolicyAcceptanceId)).data.uid == uid
+              && getAfter(/databases/$(database)/documents/users/$(uid)/policyAcceptances/$(request.resource.data.latestPolicyAcceptanceId)).data.termsVersion == request.resource.data.termsAcceptedVersion
+              && getAfter(/databases/$(database)/documents/users/$(uid)/policyAcceptances/$(request.resource.data.latestPolicyAcceptanceId)).data.privacyVersion == request.resource.data.privacyAcceptedVersion
+              && getAfter(/databases/$(database)/documents/users/$(uid)/policyAcceptances/$(request.resource.data.latestPolicyAcceptanceId)).data.source == 'REACCEPTANCE'
+              && getAfter(/databases/$(database)/documents/users/$(uid)/policyAcceptances/$(request.resource.data.latestPolicyAcceptanceId)).data.acceptedAt == request.time
+            )
+          )
+        );
+
+      allow delete: if isSuperAdmin();
+
+      // Immutable auditable proof of policy acceptance requiring ACTIVE user profile & strict schema (B-2, ADV-2, ADV-3)
+      match /policyAcceptances/{acceptanceId} {
+        allow read: if isSignedIn() && (request.auth.uid == uid || isPlatformAdmin());
+        allow create: if isSignedIn()
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['uid', 'termsVersion', 'privacyVersion', 'acceptedAt', 'source'])
+          && request.resource.data.uid == uid
+          && hasTrimmedMin(request.resource.data.termsVersion, 3)
+          && request.resource.data.termsVersion.size() <= 64
+          && hasTrimmedMin(request.resource.data.privacyVersion, 3)
+          && request.resource.data.privacyVersion.size() <= 64
+          && request.resource.data.acceptedAt == request.time
+          && (
+            (
+              request.resource.data.source == 'REGISTRATION'
+              && !exists(/databases/$(database)/documents/users/$(uid))
+              && existsAfter(/databases/$(database)/documents/users/$(uid))
+              && getAfter(/databases/$(database)/documents/users/$(uid)).data.status == 'ACTIVE'
+              && getAfter(/databases/$(database)/documents/users/$(uid)).data.latestPolicyAcceptanceId == acceptanceId
+            )
+            || (
+              request.resource.data.source == 'REACCEPTANCE'
+              && exists(/databases/$(database)/documents/users/$(uid))
+              && get(/databases/$(database)/documents/users/$(uid)).data.status == 'ACTIVE'
+              && getAfter(/databases/$(database)/documents/users/$(uid)).data.status == 'ACTIVE'
+              && getAfter(/databases/$(database)/documents/users/$(uid)).data.latestPolicyAcceptanceId == acceptanceId
+              && getAfter(/databases/$(database)/documents/users/$(uid)).data.latestPolicyAcceptedAt == request.time
+            )
+          );
+        allow update, delete: if false;
+      }
+    }
+
+    // --- Organisations & Memberships ---
+    match /organisations/{orgId} {
+      allow read: if isPlatformAdmin() || isOrgMember(orgId);
+
+      allow create: if isActiveUser()
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.verificationStatus == 'PENDING';
+
+      allow update: if isPlatformAdmin()
+        || (
+          isOrgAdmin(orgId)
+          && request.resource.data.verificationStatus == resource.data.verificationStatus
+          && request.resource.data.createdByUid == resource.data.createdByUid
+        );
+
+      allow delete: if isSuperAdmin();
+
+      match /members/{memberUid} {
+        allow read: if isPlatformAdmin() || (isSignedIn() && request.auth.uid == memberUid) || isOrgMember(orgId);
+
+        // Creator can bootstrap their own ORGANIZATION_ADMIN membership; org admins cannot assign platform roles
+        allow create: if isPlatformAdmin()
+          || (
+            isOrgAdmin(orgId)
+            && request.resource.data.uid == memberUid
+            && !(request.resource.data.role in ['SUPER_ADMIN', 'PLATFORM_ADMIN'])
+          )
+          || (
+            isActiveUser()
+            && request.auth.uid == memberUid
+            && request.resource.data.uid == memberUid
+            && get(/databases/$(database)/documents/organisations/$(orgId)).data.createdByUid == request.auth.uid
+            && request.resource.data.role == 'ORGANIZATION_ADMIN'
+            && request.resource.data.membershipStatus == 'ACTIVE'
+          );
+
+        allow update: if isPlatformAdmin()
+          || (
+            isOrgAdmin(orgId)
+            && request.resource.data.uid == resource.data.uid
+            && !(request.resource.data.role in ['SUPER_ADMIN', 'PLATFORM_ADMIN'])
+          );
+
+        allow delete: if isPlatformAdmin() || isOrgAdmin(orgId);
+      }
+    }
+
+    // --- Resources ---
+    match /resources/{resourceId} {
+      allow read: if isOwnerOrOrgMember(resource.data.ownerUid, resource.data.organisationId);
+
+      allow create: if isActiveUser()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownershipDeclared == true
+        && hasTrimmedMin(request.resource.data.title, 3)
+        && request.resource.data.title.size() <= 140
+        && hasTrimmedMin(request.resource.data.description, 10)
+        && request.resource.data.description.size() <= 2000
+        && request.resource.data.quantity is int
+        && request.resource.data.quantity >= 1
+        && request.resource.data.countryCode is string
+        && request.resource.data.countryCode.size() == 2
+        && hasTrimmedMin(request.resource.data.city, 2)
+        && hasTrimmedMin(request.resource.data.region, 2)
+        && request.resource.data.lifecycleStatus == 'REGISTERED'
+        && request.resource.data.consentAcceptedAt is string
+        && (
+          request.resource.data.organisationId == null
+          || canWriteOrgData(request.resource.data.organisationId)
+        );
+
+      // Lifecycle transitions & immutable ownership fields apply to admins and owners alike (C-2)
+      allow update: if canWriteOwnerOrOrg(resource.data.ownerUid, resource.data.organisationId)
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.organisationId == resource.data.organisationId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && isValidLifecycleTransition(resource.data.lifecycleStatus, request.resource.data.lifecycleStatus);
+
+      allow delete: if isPlatformAdmin();
+    }
+
+    // --- Assessments ---
+    match /assessments/{assessmentId} {
+      allow read: if isOwnerOrOrgMember(resource.data.assessorUid, resource.data.organisationId);
+      allow create: if isActiveUser()
+        && request.resource.data.assessorUid == request.auth.uid
+        && (
+          request.resource.data.organisationId == null
+          || canWriteOrgData(request.resource.data.organisationId)
+        );
+      allow update, delete: if isPlatformAdmin();
+    }
+
+    // --- 1:1 Resource-to-Passport Uniqueness Lock (F03-5) ---
+    match /resourcePassportLocks/{resourceId} {
+      allow read: if isActiveUser()
+        && (
+          isPlatformAdmin()
+          || (
+            exists(/databases/$(database)/documents/resources/$(resourceId))
+            && isOwnerOrOrgMember(
+              get(/databases/$(database)/documents/resources/$(resourceId)).data.ownerUid,
+              get(/databases/$(database)/documents/resources/$(resourceId)).data.organisationId
+            )
+          )
+        );
+
+      allow create: if isActiveUser()
+        && request.resource.data.keys().hasOnly([
+          'resourceId', 'passportId', 'passportNumber', 'ownerUid', 'organisationId', 'createdByUid', 'createdAt'
+        ])
+        && request.resource.data.resourceId == resourceId
+        && request.resource.data.passportId is string
+        && request.resource.data.passportNumber is string
+        && request.resource.data.createdByUid == request.auth.uid
+        && exists(/databases/$(database)/documents/resources/$(resourceId))
+        && request.resource.data.ownerUid == get(/databases/$(database)/documents/resources/$(resourceId)).data.ownerUid
+        && request.resource.data.organisationId == get(/databases/$(database)/documents/resources/$(resourceId)).data.organisationId
+        && canWriteOwnerOrOrg(
+          get(/databases/$(database)/documents/resources/$(resourceId)).data.ownerUid,
+          get(/databases/$(database)/documents/resources/$(resourceId)).data.organisationId
+        )
+        && existsAfter(/databases/$(database)/documents/passports/$(request.resource.data.passportId))
+        && getAfter(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.resourceId == resourceId
+        && getAfter(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.passportNumber == request.resource.data.passportNumber;
+
+      allow update: if false;
+      allow delete: if isSuperAdmin();
+    }
+
+    // --- Digital Rebirth Passports (Private/Tenant-Scoped) & Append-Only Custody Events ---
+    match /passports/{passportId} {
+      // Raw passport records contain ownerUid/organisationId/custodianId and are NEVER public
+      allow read: if isOwnerOrOrgMember(resource.data.ownerUid, resource.data.organisationId);
+
+      // Stage A Expand: allows both 2feb021 legacy issuance (without lock write) and new locked issuance while still blocking any already-locked resource & terminal initial states (C-4, ADV-4)
+      allow create: if isActiveUser()
+        && request.resource.data.verificationLevel == 'RECORDED'
+        && request.resource.data.resourceId is string
+        && exists(/databases/$(database)/documents/resources/$(request.resource.data.resourceId))
+        && request.resource.data.currentStatus in ['REGISTERED', 'ASSESSED']
+        && request.resource.data.currentStatus == get(/databases/$(database)/documents/resources/$(request.resource.data.resourceId)).data.lifecycleStatus
+        && (!('finalOutcome' in request.resource.data) || request.resource.data.finalOutcome == null)
+        && request.resource.data.ownerUid == get(/databases/$(database)/documents/resources/$(request.resource.data.resourceId)).data.ownerUid
+        && request.resource.data.organisationId == get(/databases/$(database)/documents/resources/$(request.resource.data.resourceId)).data.organisationId
+        && canWriteOwnerOrOrg(
+          get(/databases/$(database)/documents/resources/$(request.resource.data.resourceId)).data.ownerUid,
+          get(/databases/$(database)/documents/resources/$(request.resource.data.resourceId)).data.organisationId
+        )
+        && !exists(/databases/$(database)/documents/resourcePassportLocks/$(request.resource.data.resourceId))
+        && (
+          !existsAfter(/databases/$(database)/documents/resourcePassportLocks/$(request.resource.data.resourceId))
+          || getAfter(/databases/$(database)/documents/resourcePassportLocks/$(request.resource.data.resourceId)).data.passportId == passportId
+        );
+
+      // Immutability & lifecycle rules apply to admins as well as owners/partners; only admins can touch INDEPENDENTLY_VERIFIED (C-2)
+      allow update: if canWriteOwnerOrOrg(resource.data.ownerUid, resource.data.organisationId)
+        && request.resource.data.resourceId == resource.data.resourceId
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.organisationId == resource.data.organisationId
+        && request.resource.data.passportNumber == resource.data.passportNumber
+        && request.resource.data.createdAt == resource.data.createdAt
+        && isValidLifecycleTransition(resource.data.currentStatus, request.resource.data.currentStatus)
+        && (
+          isPlatformAdmin()
+          || (
+            request.resource.data.verificationLevel != 'INDEPENDENTLY_VERIFIED'
+            && resource.data.verificationLevel != 'INDEPENDENTLY_VERIFIED'
+            && (
+              request.resource.data.verificationLevel == resource.data.verificationLevel
+              || request.resource.data.verificationLevel == 'RECORDED'
+              || (
+                request.resource.data.verificationLevel == 'ATTESTED'
+                && resource.data.organisationId != null
+                && isPartnerMember(resource.data.organisationId)
+              )
+            )
+          )
+        );
+
+      allow delete: if isSuperAdmin();
+
+      match /events/{eventId} {
+        allow read: if isOwnerOrOrgMember(
+          get(/databases/$(database)/documents/passports/$(passportId)).data.ownerUid,
+          get(/databases/$(database)/documents/passports/$(passportId)).data.organisationId
+        );
+
+        // Append-only for ordinary users; blocked for non-admins after INDEPENDENTLY_VERIFIED (ADV-5)
+        // Supports atomic writeBatch/runTransaction creation via getAfter()
+        allow create: if isActiveUser()
+          && request.resource.data.actorUid == request.auth.uid
+          && (
+            isPlatformAdmin()
+            || (
+              isNotIndependentlyVerified(passportId)
+              && canWriteOwnerOrOrg(
+                getAfter(/databases/$(database)/documents/passports/$(passportId)).data.ownerUid,
+                getAfter(/databases/$(database)/documents/passports/$(passportId)).data.organisationId
+              )
+              && (
+                request.resource.data.verificationLevel == 'RECORDED'
+                || (
+                  request.resource.data.verificationLevel == 'ATTESTED'
+                  && getAfter(/databases/$(database)/documents/passports/$(passportId)).data.organisationId != null
+                  && isPartnerMember(getAfter(/databases/$(database)/documents/passports/$(passportId)).data.organisationId)
+                )
+              )
+            )
+          );
+
+        allow update, delete: if false;
+      }
+    }
+
+    // --- Sanitized Public QR Passport Projection (Zero PII, lookup by ID only) ---
+    match /publicPassports/{passportNumber} {
+      allow get: if isPlatformAdmin()
+        || resource == null
+        || isPubliclyReadableBackingPassport(passportNumber, resource.data.passportId);
+      allow list: if false;
+
+      allow create, update: if isActiveUser()
+        && request.resource.data.keys().hasOnly([
+          'passportId',
+          'passportNumber',
+          'resourceTitle',
+          'categoryId',
+          'manufacturer',
+          'model',
+          'condition',
+          'currentStatus',
+          'verificationLevel',
+          'finalOutcome',
+          'publicEventIds',
+          'createdAt',
+          'updatedAt'
+        ])
+        && (
+          !('publicEventIds' in request.resource.data)
+          || (
+            request.resource.data.publicEventIds is list
+            && request.resource.data.publicEventIds.size() <= 100
+          )
+        )
+        && request.resource.data.passportNumber == passportNumber
+        && hasTrimmedMin(request.resource.data.resourceTitle, 1)
+        && request.resource.data.resourceTitle.size() <= 140
+        && hasNoPublicPiiPattern(request.resource.data.resourceTitle)
+        && (
+          !('manufacturer' in request.resource.data)
+          || request.resource.data.manufacturer == null
+          || (
+            request.resource.data.manufacturer is string
+            && request.resource.data.manufacturer.size() <= 80
+            && hasNoPublicPiiPattern(request.resource.data.manufacturer)
+          )
+        )
+        && (
+          !('model' in request.resource.data)
+          || request.resource.data.model == null
+          || (
+            request.resource.data.model is string
+            && request.resource.data.model.size() <= 80
+            && hasNoPublicPiiPattern(request.resource.data.model)
+          )
+        )
+        && existsAfter(/databases/$(database)/documents/passports/$(request.resource.data.passportId))
+        && getAfter(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.passportNumber == passportNumber
+        && getAfter(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.publicVisibility == 'PUBLIC'
+        && !(getAfter(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.currentStatus in ['CANCELLED', 'SUSPENDED', 'REVOKED'])
+        && request.resource.data.currentStatus == getAfter(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.currentStatus
+        && request.resource.data.condition == getAfter(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.condition
+        && request.resource.data.finalOutcome == getAfter(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.finalOutcome
+        && request.resource.data.categoryId == getAfter(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.categoryId
+        && request.resource.data.verificationLevel == getAfter(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.verificationLevel
+        && (
+          isPlatformAdmin()
+          || (
+            isNotIndependentlyVerified(request.resource.data.passportId)
+            && canWriteOwnerOrOrg(
+              getAfter(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.ownerUid,
+              getAfter(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.organisationId
+            )
+          )
+        );
+
+      allow delete: if isPlatformAdmin()
+        || (
+          isActiveUser()
+          && exists(/databases/$(database)/documents/passports/$(resource.data.passportId))
+          && get(/databases/$(database)/documents/passports/$(resource.data.passportId)).data.verificationLevel != 'INDEPENDENTLY_VERIFIED'
+          && getAfter(/databases/$(database)/documents/passports/$(resource.data.passportId)).data.publicVisibility == 'PRIVATE'
+          && canWriteOwnerOrOrg(
+            get(/databases/$(database)/documents/passports/$(resource.data.passportId)).data.ownerUid,
+            get(/databases/$(database)/documents/passports/$(resource.data.passportId)).data.organisationId
+          )
+        );
+
+      match /events/{eventId} {
+        allow get: if isPlatformAdmin()
+          || resource == null
+          || (
+            exists(/databases/$(database)/documents/publicPassports/$(passportNumber))
+            && isPubliclyReadableBackingPassport(
+              passportNumber,
+              get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId
+            )
+            && exists(
+              /databases/$(database)/documents/passports/$(get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)/events/$(eventId)
+            )
+            && get(
+              /databases/$(database)/documents/passports/$(get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)/events/$(eventId)
+            ).data.passportId == get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId
+            && get(
+              /databases/$(database)/documents/passports/$(get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)/events/$(eventId)
+            ).data.eventHash == resource.data.eventHash
+          );
+        // Stage A Expand bridge: supports 2feb021 public timeline getDocs query during transition & rollback while still enforcing backing passport visibility & status
+        allow list: if isPlatformAdmin()
+          || (
+            exists(/databases/$(database)/documents/publicPassports/$(passportNumber))
+            && isPubliclyReadableBackingPassport(
+              passportNumber,
+              get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId
+            )
+          );
+
+        allow create: if isActiveUser()
+          && request.resource.data.keys().hasOnly([
+            'eventType',
+            'timestamp',
+            'location',
+            'verificationLevel',
+            'eventHash',
+            'previousEventHash',
+            'schemaVersion'
+          ])
+          && existsAfter(/databases/$(database)/documents/publicPassports/$(passportNumber))
+          && existsAfter(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId))
+          && existsAfter(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)/events/$(eventId))
+          && hasTrimmedMin(request.resource.data.location, 2)
+          && request.resource.data.location.size() <= 140
+          && hasNoPublicPiiPattern(request.resource.data.location)
+          && getAfter(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)/events/$(eventId)).data.verificationLevel == request.resource.data.verificationLevel
+          && getAfter(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)/events/$(eventId)).data.eventHash == request.resource.data.eventHash
+          && getAfter(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)/events/$(eventId)).data.eventType == request.resource.data.eventType
+          && getAfter(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)/events/$(eventId)).data.timestamp == request.resource.data.timestamp
+          && getAfter(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)/events/$(eventId)).data.previousEventHash == request.resource.data.previousEventHash
+          && (
+            isPlatformAdmin()
+            || (
+              isNotIndependentlyVerified(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)
+              && canWriteOwnerOrOrg(
+                getAfter(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.ownerUid,
+                getAfter(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.organisationId
+              )
+              && (
+                request.resource.data.verificationLevel == 'RECORDED'
+                || (
+                  request.resource.data.verificationLevel == 'ATTESTED'
+                  && getAfter(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.organisationId != null
+                  && isPartnerMember(getAfter(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.organisationId)
+                )
+                || exists(/databases/$(database)/documents/passports/$(getAfter(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)/events/$(eventId))
+              )
+            )
+          );
+
+        allow update: if false;
+        allow delete: if isPlatformAdmin()
+          || (
+            isActiveUser()
+            && exists(/databases/$(database)/documents/publicPassports/$(passportNumber))
+            && exists(/databases/$(database)/documents/passports/$(get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId))
+            && get(/databases/$(database)/documents/passports/$(get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.verificationLevel != 'INDEPENDENTLY_VERIFIED'
+            && !existsAfter(/databases/$(database)/documents/publicPassports/$(passportNumber))
+            && canWriteOwnerOrOrg(
+              get(/databases/$(database)/documents/passports/$(get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.ownerUid,
+              get(/databases/$(database)/documents/passports/$(get(/databases/$(database)/documents/publicPassports/$(passportNumber)).data.passportId)).data.organisationId
+            )
+          );
+      }
+    }
+
+    // --- Circular Marketplace Listings ---
+    match /listings/{listingId} {
+      allow read: if isPlatformAdmin()
+        || resource.data.status == 'PUBLISHED'
+        || isOwnerOrOrgMember(resource.data.sellerUid, resource.data.organisationId);
+
+      allow create: if isActiveUser()
+        && request.resource.data.sellerUid == request.auth.uid
+        && request.resource.data.condition != 'HAZARDOUS_DAMAGED'
+        && request.resource.data.askingPriceMinor is int
+        && request.resource.data.askingPriceMinor >= 0
+        && (
+          request.resource.data.organisationId == null
+          || canWriteOrgData(request.resource.data.organisationId)
+        );
+
+      allow update: if isPlatformAdmin()
+        || (
+          canWriteOwnerOrOrg(resource.data.sellerUid, resource.data.organisationId)
+          && request.resource.data.sellerUid == resource.data.sellerUid
+          && request.resource.data.organisationId == resource.data.organisationId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.condition != 'HAZARDOUS_DAMAGED'
+          && request.resource.data.askingPriceMinor is int
+          && request.resource.data.askingPriceMinor >= 0
+        );
+
+      allow delete: if isPlatformAdmin();
+    }
+
+    // --- Marketplace Transactions ---
+    match /transactions/{transactionId} {
+      allow read: if isPlatformAdmin() || (isActiveUser() && (
+        request.auth.uid == resource.data.buyerUid
+        || request.auth.uid == resource.data.sellerUid
+        || (resource.data.organisationId != null && isOrgMember(resource.data.organisationId))
+      ));
+
+      allow create: if isActiveUser()
+        && request.resource.data.buyerUid == request.auth.uid
+        && request.resource.data.buyerUid != request.resource.data.sellerUid
+        && request.resource.data.transactionStatus in ['RESERVED', 'IN_NEGOTIATION']
+        && request.resource.data.agreedAmountMinor is int
+        && request.resource.data.agreedAmountMinor >= 0
+        && exists(/databases/$(database)/documents/listings/$(request.resource.data.listingId))
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.status == 'PUBLISHED'
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.sellerUid == request.resource.data.sellerUid
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.organisationId == request.resource.data.organisationId;
+
+      allow update: if isActiveUser()
+        && request.resource.data.listingId == resource.data.listingId
+        && request.resource.data.buyerUid == resource.data.buyerUid
+        && request.resource.data.sellerUid == resource.data.sellerUid
+        && request.resource.data.organisationId == resource.data.organisationId
+        && request.resource.data.currencyCode == resource.data.currencyCode
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.agreedAmountMinor is int
+        && request.resource.data.agreedAmountMinor >= 0
+        && (
+          isPlatformAdmin()
+          || request.auth.uid == resource.data.sellerUid
+          || (resource.data.organisationId != null && canWriteOrgData(resource.data.organisationId))
+          || (
+            request.auth.uid == resource.data.buyerUid
+            && request.resource.data.transactionStatus != 'COMPLETED'
+          )
+        );
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // --- Recovery Partners ---
+    match /partners/{partnerId} {
+      allow read: if isPlatformAdmin()
+        || resource.data.verificationStatus == 'VERIFIED'
+        || (resource.data.organisationId != null && isOrgMember(resource.data.organisationId));
+
+      allow create: if isActiveUser()
+        && request.resource.data.verificationStatus in ['DRAFT', 'SUBMITTED', 'PENDING']
+        && request.resource.data.verificationExpiresAt == null
+        && request.resource.data.organisationId != null
+        && isOrgAdmin(request.resource.data.organisationId);
+
+      // No self-approval & enforced 7-state partner lifecycle transitions (F03-2, F03-3)
+      allow update: if isValidPartnerTransition(resource.data.verificationStatus, request.resource.data.verificationStatus)
+        && request.resource.data.organisationId == resource.data.organisationId
+        && (
+          (
+            isPlatformAdmin()
+            && (
+              request.resource.data.verificationStatus != 'VERIFIED'
+              || (
+                normalizePartnerStatus(resource.data.verificationStatus) == 'UNDER_REVIEW'
+                && !isOrgMember(resource.data.organisationId)
+              )
+            )
+            && (
+              !(request.resource.data.verificationStatus in ['REJECTED', 'SUSPENDED'])
+              || hasTrimmedMin(request.resource.data.statusReason, 5)
+            )
+          )
+          || (
+            isOrgAdmin(resource.data.organisationId)
+            && resource.data.verificationStatus in ['DRAFT', 'REJECTED', 'EXPIRED']
+            && request.resource.data.verificationStatus in ['DRAFT', 'SUBMITTED']
+            && request.resource.data.verificationExpiresAt == resource.data.verificationExpiresAt
+          )
+        );
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // --- Impact Records ---
+    match /impactRecords/{recordId} {
+      allow read: if isOwnerOrOrgMember(resource.data.actorUid, resource.data.organisationId);
+
+      allow create: if isActiveUser()
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.verifiedWeightGrams == null
+        && request.resource.data.passportId is string
+        && hasTrimmedMin(request.resource.data.resourceId, 1)
+        && request.resource.data.resourceId.matches('^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
+        && exists(/databases/$(database)/documents/passports/$(request.resource.data.passportId))
+        && exists(/databases/$(database)/documents/resources/$(request.resource.data.resourceId))
+        && get(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.resourceId == request.resource.data.resourceId
+        && get(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.organisationId == request.resource.data.organisationId
+        && get(/databases/$(database)/documents/resources/$(request.resource.data.resourceId)).data.organisationId == request.resource.data.organisationId
+        && canWriteOwnerOrOrg(
+          get(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.ownerUid,
+          get(/databases/$(database)/documents/passports/$(request.resource.data.passportId)).data.organisationId
+        )
+        && request.resource.data.outcomeType in ['REUSED', 'REPAIRED', 'REFURBISHED', 'RECYCLED']
+        && request.resource.data.economicValueMinor is int
+        && request.resource.data.economicValueMinor >= 0
+        && (
+          !('estimatedWeightGrams' in request.resource.data)
+          || request.resource.data.estimatedWeightGrams == null
+          || (request.resource.data.estimatedWeightGrams is int && request.resource.data.estimatedWeightGrams > 0)
+        )
+        && (
+          !('measuredWeightGrams' in request.resource.data)
+          || request.resource.data.measuredWeightGrams == null
+          || (request.resource.data.measuredWeightGrams is int && request.resource.data.measuredWeightGrams > 0)
+        )
+        && (!('reviewStatus' in request.resource.data) || request.resource.data.reviewStatus == 'PENDING_REVIEW')
+        && (!('reviewedByUid' in request.resource.data) || request.resource.data.reviewedByUid == null)
+        && (!('reviewHistory' in request.resource.data) || (request.resource.data.reviewHistory is list && request.resource.data.reviewHistory.size() == 0))
+        && request.resource.data.verificationLevel in ['RECORDED', 'ATTESTED']
+        && (
+          request.resource.data.verificationLevel == 'RECORDED'
+          || (
+            request.resource.data.verificationLevel == 'ATTESTED'
+            && (
+              isPlatformAdmin()
+              || (
+                request.resource.data.organisationId != null
+                && isPartnerMember(request.resource.data.organisationId)
+              )
+            )
+          )
+        );
+
+      // Stage A Expand: supports both new server-authoritative reviewEvents transactions AND legacy 2feb021 adminReviewImpactRecord ISO writes cleanly without relaxing immutable submission fields (AUD-3B11-1, AUD-3B11-5)
+      allow update: if isPlatformAdmin()
+        && request.resource.data.actorUid == resource.data.actorUid
+        && request.resource.data.resourceId == resource.data.resourceId
+        && request.resource.data.passportId == resource.data.passportId
+        && request.resource.data.organisationId == resource.data.organisationId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.outcomeType == resource.data.outcomeType
+        && request.resource.data.get('methodologyVersion', null) == resource.data.get('methodologyVersion', null)
+        && request.resource.data.get('economicValueMinor', null) == resource.data.get('economicValueMinor', null)
+        && request.resource.data.get('currencyCode', null) == resource.data.get('currencyCode', null)
+        && request.resource.data.get('estimatedWeightGrams', null) == resource.data.get('estimatedWeightGrams', null)
+        && request.resource.data.get('measuredWeightGrams', null) == resource.data.get('measuredWeightGrams', null)
+        && (
+          !('measuredWeightGrams' in request.resource.data)
+          || request.resource.data.measuredWeightGrams == null
+          || (request.resource.data.measuredWeightGrams is int && request.resource.data.measuredWeightGrams > 0)
+        )
+        && request.resource.data.get('evidenceReference', null) == resource.data.get('evidenceReference', null)
+        && request.resource.data.reviewedByUid == request.auth.uid
+        && request.resource.data.reviewStatus in ['CORRECTION_REQUESTED', 'APPROVED', 'REJECTED']
+        && (request.resource.data.verificationLevel != 'INDEPENDENTLY_VERIFIED' || request.resource.data.reviewStatus == 'APPROVED')
+        && (
+          request.resource.data.verifiedWeightGrams == null
+          || (request.resource.data.verifiedWeightGrams is int && request.resource.data.verifiedWeightGrams > 0)
+        )
+        && hasTrimmedMin(request.resource.data.reviewRationale, 5)
+        && request.resource.data.reviewHistory is list
+        && (
+          (!('reviewHistory' in resource.data) || resource.data.reviewHistory.size() == 0)
+          ? request.resource.data.reviewHistory.size() == 1
+          : (
+            resource.data.reviewHistory is list
+            && request.resource.data.reviewHistory.size() == resource.data.reviewHistory.size() + 1
+            && resource.data.reviewHistory.concat([request.resource.data.reviewHistory[request.resource.data.reviewHistory.size() - 1]]) == request.resource.data.reviewHistory
+          )
+        )
+        && request.resource.data.reviewHistory[request.resource.data.reviewHistory.size() - 1] is map
+        && request.resource.data.reviewHistory[request.resource.data.reviewHistory.size() - 1].reviewerUid == request.auth.uid
+        && request.resource.data.reviewHistory[request.resource.data.reviewHistory.size() - 1].decision == request.resource.data.reviewStatus
+        && request.resource.data.reviewHistory[request.resource.data.reviewHistory.size() - 1].rationale == request.resource.data.reviewRationale
+        && request.resource.data.reviewHistory[request.resource.data.reviewHistory.size() - 1].verifiedWeightGrams == request.resource.data.verifiedWeightGrams
+        && (
+          !(
+            request.resource.data.reviewStatus == 'APPROVED'
+            || request.resource.data.verificationLevel == 'INDEPENDENTLY_VERIFIED'
+          )
+          || (
+            request.auth.uid != resource.data.actorUid
+            && hasTrimmedMin(request.resource.data.evidenceReference, 3)
+            && request.resource.data.verifiedWeightGrams is int
+            && request.resource.data.verifiedWeightGrams > 0
+          )
+        )
+        && (
+          (
+            'latestReviewEventId' in request.resource.data
+            && hasTrimmedMin(request.resource.data.latestReviewEventId, 1)
+            && request.resource.data.reviewedAt == request.time
+            && !exists(/databases/$(database)/documents/impactRecords/$(recordId)/reviewEvents/$(request.resource.data.latestReviewEventId))
+            && existsAfter(/databases/$(database)/documents/impactRecords/$(recordId)/reviewEvents/$(request.resource.data.latestReviewEventId))
+            && getAfter(/databases/$(database)/documents/impactRecords/$(recordId)/reviewEvents/$(request.resource.data.latestReviewEventId)).data.reviewedAt == request.time
+            && getAfter(/databases/$(database)/documents/impactRecords/$(recordId)/reviewEvents/$(request.resource.data.latestReviewEventId)).data.reviewerUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/impactRecords/$(recordId)/reviewEvents/$(request.resource.data.latestReviewEventId)).data.decision == request.resource.data.reviewStatus
+            && getAfter(/databases/$(database)/documents/impactRecords/$(recordId)/reviewEvents/$(request.resource.data.latestReviewEventId)).data.rationale == request.resource.data.reviewRationale
+            && getAfter(/databases/$(database)/documents/impactRecords/$(recordId)/reviewEvents/$(request.resource.data.latestReviewEventId)).data.verifiedWeightGrams == request.resource.data.verifiedWeightGrams
+            && request.resource.data.reviewHistory[request.resource.data.reviewHistory.size() - 1].keys().hasOnly([
+              'reviewEventId',
+              'decision',
+              'reviewerUid',
+              'rationale',
+              'verifiedWeightGrams'
+            ])
+            && request.resource.data.reviewHistory[request.resource.data.reviewHistory.size() - 1].keys().hasAll([
+              'reviewEventId',
+              'decision',
+              'reviewerUid',
+              'rationale',
+              'verifiedWeightGrams'
+            ])
+            && request.resource.data.reviewHistory[request.resource.data.reviewHistory.size() - 1].reviewEventId == request.resource.data.latestReviewEventId
+          )
+          || (
+            !('latestReviewEventId' in request.resource.data)
+            && request.resource.data.reviewedAt is string
+            && request.resource.data.reviewedAt.matches('^20[2-9][0-9]-[0-1][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,3})?Z$')
+            && request.resource.data.reviewHistory[request.resource.data.reviewHistory.size() - 1].keys().hasOnly([
+              'decision',
+              'reviewerUid',
+              'rationale',
+              'verifiedWeightGrams',
+              'reviewedAt'
+            ])
+            && request.resource.data.reviewHistory[request.resource.data.reviewHistory.size() - 1].keys().hasAll([
+              'decision',
+              'reviewerUid',
+              'rationale',
+              'verifiedWeightGrams',
+              'reviewedAt'
+            ])
+            && request.resource.data.reviewHistory[request.resource.data.reviewHistory.size() - 1].reviewedAt == request.resource.data.reviewedAt
+          )
+        );
+      allow delete: if isSuperAdmin();
+
+      match /reviewEvents/{reviewEventId} {
+        allow read: if isPlatformAdmin()
+          || (
+            exists(/databases/$(database)/documents/impactRecords/$(recordId))
+            && isOwnerOrOrgMember(
+              get(/databases/$(database)/documents/impactRecords/$(recordId)).data.actorUid,
+              get(/databases/$(database)/documents/impactRecords/$(recordId)).data.organisationId
+            )
+          );
+        allow create: if isPlatformAdmin()
+          && request.resource.data.keys().hasOnly([
+            'reviewEventId',
+            'impactRecordId',
+            'decision',
+            'reviewerUid',
+            'rationale',
+            'verifiedWeightGrams',
+            'reviewedAt'
+          ])
+          && request.resource.data.keys().hasAll([
+            'reviewEventId',
+            'impactRecordId',
+            'decision',
+            'reviewerUid',
+            'rationale',
+            'verifiedWeightGrams',
+            'reviewedAt'
+          ])
+          && request.resource.data.reviewEventId == reviewEventId
+          && request.resource.data.impactRecordId == recordId
+          && request.resource.data.reviewerUid == request.auth.uid
+          && request.resource.data.decision in ['CORRECTION_REQUESTED', 'APPROVED', 'REJECTED']
+          && hasTrimmedMin(request.resource.data.rationale, 5)
+          && (
+            request.resource.data.verifiedWeightGrams == null
+            || (request.resource.data.verifiedWeightGrams is int && request.resource.data.verifiedWeightGrams > 0)
+          )
+          && request.resource.data.reviewedAt == request.time
+          && existsAfter(/databases/$(database)/documents/impactRecords/$(recordId))
+          && getAfter(/databases/$(database)/documents/impactRecords/$(recordId)).data.latestReviewEventId == reviewEventId
+          && getAfter(/databases/$(database)/documents/impactRecords/$(recordId)).data.reviewedAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // --- Supporting Collections ---
+    match /notifications/{notificationId} {
+      allow read: if isActiveUser() && request.auth.uid == resource.data.recipientUid;
+      allow update: if isActiveUser()
+        && request.auth.uid == resource.data.recipientUid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow create: if isPlatformAdmin()
+        || (isActiveUser() && request.resource.data.recipientUid == request.auth.uid);
+      allow delete: if isPlatformAdmin() || (isActiveUser() && request.auth.uid == resource.data.recipientUid);
+    }
+
+    match /invitations/{invitationId} {
+      allow read: if isActiveUser() && (
+        (request.auth.token.email_verified == true && request.auth.token.email == resource.data.inviteeEmail)
+        || isOrgAdmin(resource.data.organisationId)
+        || isPlatformAdmin()
+      );
+      allow create: if isOrgAdmin(request.resource.data.organisationId) || isPlatformAdmin();
+      allow update: if isActiveUser() && (
+        isOrgAdmin(resource.data.organisationId)
+        || isPlatformAdmin()
+        || (
+          request.auth.token.email_verified == true
+          && request.auth.token.email == resource.data.inviteeEmail
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status in ['ACCEPTED', 'REVOKED']
+        )
+      );
+      allow delete: if isOrgAdmin(resource.data.organisationId) || isPlatformAdmin();
+    }
+
+    match /disputes/{disputeId} {
+      allow read: if isPlatformAdmin()
+        || (
+          isActiveUser() && (
+            request.auth.uid == resource.data.reporterUid
+            || (resource.data.organisationId != null && isOrgMember(resource.data.organisationId))
+          )
+        );
+      allow create: if isActiveUser()
+        && request.resource.data.reporterUid == request.auth.uid
+        && request.resource.data.status == 'OPEN'
+        && (
+          request.resource.data.organisationId == null
+          || isOrgMember(request.resource.data.organisationId)
+        );
+      allow update: if isPlatformAdmin()
+        && request.resource.data.status in ['OPEN', 'UNDER_REVIEW', 'RESOLVED', 'DISMISSED']
+        && (
+          !(request.resource.data.status in ['RESOLVED', 'DISMISSED'])
+          || hasTrimmedMin(request.resource.data.resolutionReason, 5)
+        );
+      allow delete: if isSuperAdmin();
+    }
+
+    // --- Anonymised Research Stakeholder Interview Register (MET-03, F-1) ---
+    match /stakeholderInterviews/{interviewId} {
+      allow read: if isPlatformAdmin();
+      allow create: if isPlatformAdmin()
+        && request.resource.data.keys().hasOnly([
+          'referenceId', 'stakeholderCategory', 'organisationType', 'interviewDate',
+          'status', 'consentObtained', 'anonymisedConfirmed', 'researchThemes',
+          'keyFindingsSummary', 'followUpActions', 'recordedByUid', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.consentObtained == true
+        && request.resource.data.anonymisedConfirmed == true
+        && hasTrimmedMin(request.resource.data.referenceId, 3)
+        && request.resource.data.referenceId.size() <= 40
+        && hasNoPublicPiiPattern(request.resource.data.referenceId)
+        && hasTrimmedMin(request.resource.data.keyFindingsSummary, 10)
+        && hasNoPublicPiiPattern(request.resource.data.keyFindingsSummary)
+        && hasNoPublicPiiPattern(request.resource.data.get('followUpActions', null))
+        && request.resource.data.recordedByUid == request.auth.uid
+        && request.resource.data.status in ['PLANNED', 'COMPLETED', 'CANCELLED'];
+      allow update: if isPlatformAdmin()
+        && request.resource.data.keys().hasOnly([
+          'referenceId', 'stakeholderCategory', 'organisationType', 'interviewDate',
+          'status', 'consentObtained', 'anonymisedConfirmed', 'researchThemes',
+          'keyFindingsSummary', 'followUpActions', 'recordedByUid', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.consentObtained == true
+        && request.resource.data.anonymisedConfirmed == true
+        && hasTrimmedMin(request.resource.data.referenceId, 3)
+        && request.resource.data.referenceId.size() <= 40
+        && hasNoPublicPiiPattern(request.resource.data.referenceId)
+        && hasTrimmedMin(request.resource.data.keyFindingsSummary, 10)
+        && hasNoPublicPiiPattern(request.resource.data.keyFindingsSummary)
+        && hasNoPublicPiiPattern(request.resource.data.get('followUpActions', null))
+        && request.resource.data.recordedByUid == resource.data.recordedByUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.status in ['PLANNED', 'COMPLETED', 'CANCELLED'];
+      allow delete: if isSuperAdmin();
+    }
+
+    match /supportTickets/{ticketId} {
+      allow create: if request.resource.data.keys().hasOnly([
+          'name', 'email', 'organisation', 'topic', 'message', 'userUid', 'status', 'createdAt'
+        ])
+        && request.resource.data.status == 'OPEN'
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 120
+        && request.resource.data.email is string
+        && request.resource.data.email.size() >= 3
+        && request.resource.data.email.size() <= 160
+        && request.resource.data.message is string
+        && request.resource.data.message.size() >= 10
+        && request.resource.data.message.size() <= 2000
+        && (
+          request.resource.data.userUid == null
+          || (isSignedIn() && request.resource.data.userUid == request.auth.uid)
+        );
+      allow read: if isPlatformAdmin()
+        || (isActiveUser() && resource.data.userUid == request.auth.uid);
+      allow update: if isPlatformAdmin()
+        && !('internalNotes' in request.resource.data);
+      allow delete: if isSuperAdmin();
+
+      match /privateNotes/{noteId} {
+        allow read, write: if isPlatformAdmin();
+      }
+    }
+
+    // Append-only Audit Logs — immutable for everyone, tenant-scoped on create
+    match /auditLogs/{logId} {
+      allow read: if isPlatformAdmin()
+        || (isActiveUser() && resource.data.actorUid == request.auth.uid)
+        || (resource.data.organisationId != null && isOrgMember(resource.data.organisationId));
+
+      allow create: if (
+          isActiveUser()
+          || (
+            isSignedIn()
+            && request.resource.data.action == 'ACCOUNT_REGISTERED'
+            && request.resource.data.targetCollection == 'users'
+            && request.resource.data.targetId == request.auth.uid
+            && request.resource.data.organisationId == null
+            && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'ACTIVE'
+          )
+        )
+        && request.resource.data.actorUid == request.auth.uid
+        && (
+          request.resource.data.organisationId == null
+          || isOrgMember(request.resource.data.organisationId)
+          || isPlatformAdmin()
+        );
+      allow update, delete: if false;
+    }
+
+    // Reference & Platform Configuration Collections
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow write: if isPlatformAdmin();
+    }
+
+    match /countryConfigurations/{countryCode} {
+      allow read: if true;
+      allow write: if isPlatformAdmin();
+    }
+
+    match /platformConfigurations/{configId} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+
+    match /subscriptionRecords/{recordId} {
+      allow read: if isPlatformAdmin()
+        || (resource.data.organisationId != null && isOrgAdmin(resource.data.organisationId));
+      allow write: if isPlatformAdmin();
+    }
+  }
+}

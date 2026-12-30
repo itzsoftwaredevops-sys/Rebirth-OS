@@ -18,6 +18,8 @@ import {
   Select,
   Textarea,
 } from '@/components/ui/primitives';
+import { formatEnumLabel } from '@/domain/displayLabels';
+import { formatPublicLocation, sanitizeFirestoreError } from '@/domain/privacy';
 import { verifyCustodyEventChain } from '@/domain/passport';
 import { canAttestCustodyRole } from '@/domain/roles';
 import type { VerificationLevel } from '@/domain/types';
@@ -38,6 +40,9 @@ export function PassportDetailPage() {
   const [chainStatus, setChainStatus] = useState<{ valid: boolean; brokenAtIndex: number | null } | null>(null);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [toggling, setToggling] = useState(false);
+  const [locCity, setLocCity] = useState('Dutse');
+  const [locRegion, setLocRegion] = useState('Jigawa');
+  const [locCountry, setLocCountry] = useState('NG');
 
   const passportQuery = useQuery({
     queryKey: ['passport', passportId],
@@ -60,11 +65,13 @@ export function PassportDetailPage() {
     register,
     handleSubmit,
     reset,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<CustodyEventFormInput>({
     resolver: zodResolver(custodyEventInputSchema),
     defaultValues: {
       eventType: 'CUSTODY_TRANSFERRED',
+      location: 'Dutse, Jigawa, NG',
     },
   });
 
@@ -72,14 +79,11 @@ export function PassportDetailPage() {
   const canAttest = isPlatformAdmin || canAttestCustodyRole(activeMembership?.membership.role);
   const isLockedVerified = passport?.verificationLevel === 'INDEPENDENTLY_VERIFIED' && !isPlatformAdmin;
 
-  const formatOperationError = (err: unknown, fallback: string): string => {
-    if (err instanceof Error) {
-      if (err.message.toLowerCase().includes('permission-denied') || err.message.toLowerCase().includes('missing or insufficient permissions')) {
-        return 'This action is restricted by your role or current passport verification lock.';
-      }
-      return err.message;
-    }
-    return fallback;
+  const updateStructuredLocation = (city: string, region: string, country: string) => {
+    setLocCity(city);
+    setLocRegion(region);
+    setLocCountry(country);
+    setValue('location', formatPublicLocation(city, region, country), { shouldValidate: true });
   };
 
   const onAppendEvent = async (data: CustodyEventFormInput) => {
@@ -100,7 +104,12 @@ export function PassportDetailPage() {
         verificationLevel: level,
         input: data,
       });
-      reset({ eventType: 'CUSTODY_TRANSFERRED', newCustodianId: '', location: '', notes: '' });
+      reset({
+        eventType: 'CUSTODY_TRANSFERRED',
+        newCustodianId: '',
+        location: formatPublicLocation(locCity, locRegion, locCountry),
+        notes: '',
+      });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['passport', passportId] }),
         queryClient.invalidateQueries({ queryKey: ['passport-events', passportId] }),
@@ -112,7 +121,7 @@ export function PassportDetailPage() {
     } catch (err) {
       setFeedback({
         tone: 'error',
-        text: formatOperationError(err, 'Failed to append custody event.'),
+        text: sanitizeFirestoreError(err, 'Failed to append custody event.'),
       });
     }
   };
@@ -134,7 +143,7 @@ export function PassportDetailPage() {
     } catch (err) {
       setFeedback({
         tone: 'error',
-        text: formatOperationError(err, 'Could not update passport visibility.'),
+        text: sanitizeFirestoreError(err, 'Could not update passport visibility.'),
       });
     } finally {
       setToggling(false);
@@ -159,14 +168,14 @@ export function PassportDetailPage() {
                   {passport.passportNumber}
                 </span>
                 <VerificationBadge level={passport.verificationLevel} />
-                <Badge tone="sky">{passport.currentStatus}</Badge>
+                <Badge tone="sky">{formatEnumLabel(passport.currentStatus)}</Badge>
               </div>
               <h1 className="mt-2 text-2xl font-semibold text-slate-900">
                 {passport.resourceTitle}
               </h1>
               <p className="mt-1 text-sm text-slate-600">
                 {passport.manufacturer ?? 'Unknown Manufacturer'} · {passport.model ?? 'Unknown Model'} ·{' '}
-                {passport.condition}
+                {formatEnumLabel(passport.condition)}
               </p>
 
               <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -177,7 +186,7 @@ export function PassportDetailPage() {
                   disabled={isLockedVerified}
                   onClick={handleToggleVisibility}
                 >
-                  Visibility: {passport.publicVisibility}
+                  Visibility: {formatEnumLabel(passport.publicVisibility)}
                 </Button>
                 {passport.publicVisibility === 'PUBLIC' && (
                   <Link
@@ -254,10 +263,41 @@ export function PassportDetailPage() {
                 <Input id="ev-custodian" placeholder="e.g., partner-org-id or custodian name" {...register('newCustodianId')} />
                 <FieldError message={errors.newCustodianId?.message} />
               </div>
-              <div>
-                <FieldLabel htmlFor="ev-location" required>Location</FieldLabel>
-                <Input id="ev-location" placeholder="e.g., Ikeja, Lagos, NG" {...register('location')} />
-                <FieldError message={errors.location?.message} />
+              <div className="sm:col-span-2 grid gap-3 sm:grid-cols-3">
+                <input type="hidden" {...register('location')} />
+                <div>
+                  <FieldLabel htmlFor="ev-city" required>City (Coarse Public Only)</FieldLabel>
+                  <Input
+                    id="ev-city"
+                    placeholder="e.g., Dutse"
+                    value={locCity}
+                    onChange={(e) => updateStructuredLocation(e.target.value, locRegion, locCountry)}
+                  />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="ev-region" required>State / Region</FieldLabel>
+                  <Input
+                    id="ev-region"
+                    placeholder="e.g., Jigawa"
+                    value={locRegion}
+                    onChange={(e) => updateStructuredLocation(locCity, e.target.value, locCountry)}
+                  />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="ev-country" required>Country Code</FieldLabel>
+                  <Input
+                    id="ev-country"
+                    maxLength={2}
+                    placeholder="NG"
+                    value={locCountry}
+                    onChange={(e) =>
+                      updateStructuredLocation(locCity, locRegion, e.target.value.toUpperCase())
+                    }
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <FieldError message={errors.location?.message} />
+                </div>
               </div>
               <div>
                 <FieldLabel htmlFor="ev-ref">Evidence Reference (Optional)</FieldLabel>

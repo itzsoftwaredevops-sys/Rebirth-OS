@@ -11,6 +11,7 @@ import {
   Input,
   LoadingState,
 } from '@/components/ui/primitives';
+import { formatEnumLabel } from '@/domain/displayLabels';
 import { useAuth } from '@/features/auth/AuthContext';
 import { listPassports } from '@/services/passportService';
 import { VerificationBadge } from './PassportComponents';
@@ -92,8 +93,8 @@ export function PassportsListPage() {
                     {passport.resourceTitle}
                   </h2>
                   <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <Badge tone="sky">{passport.currentStatus}</Badge>
-                    <Badge tone="neutral">{passport.publicVisibility}</Badge>
+                    <Badge tone="sky">{formatEnumLabel(passport.currentStatus)}</Badge>
+                    <Badge tone="neutral">{formatEnumLabel(passport.publicVisibility)}</Badge>
                   </div>
                 </Card>
               </Link>

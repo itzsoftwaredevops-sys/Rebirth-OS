@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AppShellLayout } from '@/components/layout/AppShellLayout';
 import { AlertBanner, Badge, Card, EmptyState, LoadingState } from '@/components/ui/primitives';
+import { formatEnumLabel } from '@/domain/displayLabels';
 import { useAuth } from '@/features/auth/AuthContext';
 import { listPassports } from '@/services/passportService';
 import { VerificationBadge } from './PassportComponents';
@@ -65,7 +66,7 @@ export function RecoveryTrackingPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge tone={p.currentStatus === 'DISPUTED' ? 'rose' : 'sky'}>
-                      {p.currentStatus}
+                      {formatEnumLabel(p.currentStatus)}
                     </Badge>
                     <VerificationBadge level={p.verificationLevel} />
                   </div>

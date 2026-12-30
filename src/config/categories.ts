@@ -50,6 +50,16 @@ export const EEE_CATEGORIES: readonly ResourceCategory[] = [
   },
 ];
 
+export const CATEGORY_ALIASES: Readonly<Record<string, string>> = {
+  'networking-equipment': 'networking',
+};
+
+export function normalizeCategoryId(categoryId: string): string {
+  const key = categoryId.trim();
+  return CATEGORY_ALIASES[key] ?? key;
+}
+
 export function getCategoryLabel(categoryId: string): string {
-  return EEE_CATEGORIES.find((c) => c.id === categoryId)?.label ?? categoryId;
+  const normalized = normalizeCategoryId(categoryId);
+  return EEE_CATEGORIES.find((c) => c.id === normalized)?.label ?? categoryId;
 }

@@ -10,6 +10,7 @@ import {
   LoadingState,
 } from '@/components/ui/primitives';
 import { formatMinorCurrency } from '@/domain/currency';
+import { formatEnumLabel } from '@/domain/displayLabels';
 import { TRANSACTION_STATUS_TRANSITIONS } from '@/domain/lifecycle';
 import type { MarketplaceTransaction, MarketplaceTransactionStatus } from '@/domain/types';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -111,7 +112,7 @@ export function TransactionsPage() {
                           : 'sky'
                     }
                   >
-                    {tx.transactionStatus}
+                    {formatEnumLabel(tx.transactionStatus)}
                   </Badge>
                 </div>
 
@@ -123,7 +124,7 @@ export function TransactionsPage() {
                       size="sm"
                       onClick={() => void handleTransition(tx, next)}
                     >
-                      Mark {next}
+                      Mark {formatEnumLabel(next)}
                     </Button>
                   ))}
                 </div>

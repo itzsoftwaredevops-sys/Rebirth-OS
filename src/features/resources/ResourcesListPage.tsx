@@ -12,6 +12,7 @@ import {
   LoadingState,
 } from '@/components/ui/primitives';
 import { getCategoryLabel } from '@/config/categories';
+import { formatEnumLabel } from '@/domain/displayLabels';
 import { useAuth } from '@/features/auth/AuthContext';
 import { listResources } from '@/services/resourceService';
 
@@ -85,11 +86,11 @@ export function ResourcesListPage() {
                   <div className="flex items-start justify-between gap-2">
                     <h2 className="text-sm font-semibold text-slate-900">{res.title}</h2>
                     <Badge tone={res.lifecycleStatus === 'RECOVERED' ? 'emerald' : 'sky'}>
-                      {res.lifecycleStatus}
+                      {formatEnumLabel(res.lifecycleStatus)}
                     </Badge>
                   </div>
                   <p className="mt-1 text-xs text-slate-500">
-                    {getCategoryLabel(res.categoryId)} · {res.condition} · Qty {res.quantity}
+                    {getCategoryLabel(res.categoryId)} · {formatEnumLabel(res.condition)} · Qty {res.quantity}
                   </p>
                   <p className="mt-2 line-clamp-2 text-sm text-slate-600">{res.description}</p>
                   <p className="mt-3 text-xs text-slate-500">

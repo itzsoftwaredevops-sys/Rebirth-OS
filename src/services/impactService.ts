@@ -7,7 +7,7 @@ import {
   query,
   where,
 } from 'firebase/firestore';
-import { IMPACT_METHODOLOGY_VERSION } from '@/domain/impact';
+import { IMPACT_METHODOLOGY_VERSION, isValidCanonicalResourceId } from '@/domain/impact';
 import type { ImpactRecord, RecoveryOutcomeType, VerificationLevel } from '@/domain/types';
 import { getFirebaseServices } from '@/infrastructure/firebase/client';
 import { recordAuditLog } from './auditService';
@@ -27,6 +27,25 @@ export interface CreateImpactRecordInput {
 }
 
 export async function createImpactRecord(input: CreateImpactRecordInput): Promise<ImpactRecord> {
+  if (!isValidCanonicalResourceId(input.resourceId) || !input.passportId.trim()) {
+    throw new Error('A valid resource and Digital Rebirth Passport identifier are required.');
+  }
+  if (
+    input.estimatedWeightGrams !== null &&
+    (!Number.isInteger(input.estimatedWeightGrams) || input.estimatedWeightGrams <= 0)
+  ) {
+    throw new Error('Estimated weight must be a positive whole number in grams when provided.');
+  }
+  if (
+    input.measuredWeightGrams !== null &&
+    (!Number.isInteger(input.measuredWeightGrams) || input.measuredWeightGrams <= 0)
+  ) {
+    throw new Error('Measured weight must be a positive whole number in grams when provided.');
+  }
+  if (!Number.isInteger(input.economicValueMinor) || input.economicValueMinor < 0) {
+    throw new Error('Documented economic value cannot be negative.');
+  }
+
   const { db } = getFirebaseServices();
   const now = new Date().toISOString();
 

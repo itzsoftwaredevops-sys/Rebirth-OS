@@ -29,12 +29,18 @@ export type ImpactReviewStatus =
 
 export type ImpactReviewDecision = 'APPROVED' | 'REJECTED' | 'CORRECTION_REQUESTED';
 
+export type FirestoreTimestampLike =
+  | string
+  | { toDate: () => Date }
+  | { seconds: number; nanoseconds?: number };
+
 export interface ImpactReviewEntry {
+  reviewEventId?: string;
   decision: ImpactReviewDecision;
   reviewerUid: string;
   rationale: string;
   verifiedWeightGrams: number | null;
-  reviewedAt: string;
+  reviewedAt?: FirestoreTimestampLike;
 }
 
 export type SupportTicketStatus = 'OPEN' | 'IN_REVIEW' | 'RESOLVED' | 'CLOSED';
@@ -147,8 +153,22 @@ export interface UserProfile {
   locale: string;
   platformRole: PlatformRole;
   status: AccountStatus;
+  termsAcceptedVersion?: string;
+  privacyAcceptedVersion?: string;
+  termsAcceptedAt?: unknown;
+  latestPolicyAcceptanceId?: string;
+  latestPolicyAcceptedAt?: unknown;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PolicyAcceptanceRecord {
+  id: string;
+  uid: string;
+  termsVersion: string;
+  privacyVersion: string;
+  acceptedAt: unknown;
+  source: 'REGISTRATION' | 'REACCEPTANCE';
 }
 
 export interface Organisation {
@@ -355,8 +375,9 @@ export interface ImpactRecord {
   methodologyVersion: string;
   verificationLevel: VerificationLevel;
   reviewStatus?: ImpactReviewStatus;
+  latestReviewEventId?: string | null;
   reviewedByUid?: string | null;
-  reviewedAt?: string | null;
+  reviewedAt?: FirestoreTimestampLike | null;
   reviewRationale?: string | null;
   reviewHistory?: ImpactReviewEntry[];
   createdAt: string;
@@ -381,4 +402,32 @@ export interface CountryConfiguration {
   timeZone: string;
   measurementSystem: MeasurementSystem;
   regulatoryProfile: string;
+}
+
+export type StakeholderCategory =
+  | 'INDIVIDUAL_HOUSEHOLD'
+  | 'SME_CORPORATE'
+  | 'UNIVERSITY_INSTITUTION'
+  | 'REPAIR_TECHNICIAN'
+  | 'REFURBISHER'
+  | 'RECYCLER'
+  | 'REGULATOR_NGO';
+
+export type InterviewStatus = 'PLANNED' | 'COMPLETED' | 'CANCELLED';
+
+export interface StakeholderInterview {
+  id: string;
+  referenceId: string;
+  stakeholderCategory: StakeholderCategory;
+  organisationType: OrganisationType | null;
+  interviewDate: string;
+  status: InterviewStatus;
+  consentObtained: boolean;
+  anonymisedConfirmed: boolean;
+  researchThemes: string[];
+  keyFindingsSummary: string;
+  followUpActions: string;
+  recordedByUid: string;
+  createdAt: string;
+  updatedAt: string;
 }

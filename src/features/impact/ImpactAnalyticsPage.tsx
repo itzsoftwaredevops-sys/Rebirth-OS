@@ -23,7 +23,13 @@ import {
   Select,
 } from '@/components/ui/primitives';
 import { formatMinorCurrency, majorToMinorUnits } from '@/domain/currency';
-import { aggregateImpactRecords, gramsToKilograms } from '@/domain/impact';
+import { formatEnumLabel } from '@/domain/displayLabels';
+import {
+  aggregateImpactRecords,
+  gramsToKilograms,
+  selectNetExportImpactRecords,
+} from '@/domain/impact';
+import { formatFirestoreTimestamp, sanitizeFirestoreError } from '@/domain/privacy';
 import { canAttestCustodyRole } from '@/domain/roles';
 import type { RecoveryOutcomeType } from '@/domain/types';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -71,10 +77,10 @@ export function ImpactAnalyticsPage() {
   const summary = aggregateImpactRecords(records);
 
   const chartData = [
-    { outcome: 'Reused', count: summary.countsByOutcome.REUSED },
-    { outcome: 'Repaired', count: summary.countsByOutcome.REPAIRED },
-    { outcome: 'Refurbished', count: summary.countsByOutcome.REFURBISHED },
-    { outcome: 'Recycled', count: summary.countsByOutcome.RECYCLED },
+    { outcome: 'Reused', count: summary.netCountsByOutcome.REUSED },
+    { outcome: 'Repaired', count: summary.netCountsByOutcome.REPAIRED },
+    { outcome: 'Refurbished', count: summary.netCountsByOutcome.REFURBISHED },
+    { outcome: 'Recycled', count: summary.netCountsByOutcome.RECYCLED },
   ];
 
   const handleRecordOutcome = async (e: React.FormEvent) => {
@@ -83,6 +89,18 @@ export function ImpactAnalyticsPage() {
     const selectedPassport = (passportsQuery.data ?? []).find((p) => p.id === passportId);
     if (!selectedPassport) {
       setFeedback({ tone: 'error', text: 'Select a Digital Rebirth Passport to log an outcome.' });
+      return;
+    }
+
+    const parsedWeight = measuredWeightGrams.trim() ? Number(measuredWeightGrams) : null;
+    if (
+      parsedWeight !== null &&
+      (!Number.isInteger(parsedWeight) || parsedWeight <= 0)
+    ) {
+      setFeedback({
+        tone: 'error',
+        text: 'Measured weight must be a positive whole number in grams.',
+      });
       return;
     }
 
@@ -100,7 +118,7 @@ export function ImpactAnalyticsPage() {
         organisationId: activeOrgId,
         outcomeType,
         estimatedWeightGrams: null,
-        measuredWeightGrams: measuredWeightGrams ? Number(measuredWeightGrams) : null,
+        measuredWeightGrams: parsedWeight,
         economicValueMinor: majorToMinorUnits(Number(economicValueMajor || 0), currencyCode),
         currencyCode,
         evidenceReference: evidenceReference.trim() || null,
@@ -115,22 +133,35 @@ export function ImpactAnalyticsPage() {
       });
       setFeedback({
         tone: 'success',
-        text: `Documented ${outcomeType} impact record saved (${level}).`,
+        text: evidenceReference.trim()
+          ? `Documented ${outcomeType} impact record saved (${level}) awaiting verification review.`
+          : `Draft ${outcomeType} impact record saved (${level}). Supply an evidence reference & weight before independent verification.`,
       });
-    } catch {
-      setFeedback({ tone: 'error', text: 'Could not save impact record.' });
+    } catch (err) {
+      setFeedback({
+        tone: 'error',
+        text: sanitizeFirestoreError(err, 'Could not save impact record.'),
+      });
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleExportCsv = () => {
-    const rows = records.map((r) => ({
+  const netExportRecords = selectNetExportImpactRecords(records);
+
+  const handleExportCsv = (includeAuditLedger = false) => {
+    const exportSource = includeAuditLedger ? records : netExportRecords;
+
+    const rows = exportSource.map((r) => ({
       recordId: r.id,
       resourceId: r.resourceId,
       passportId: r.passportId,
       outcomeType: r.outcomeType,
       verificationLevel: r.verificationLevel,
+      reviewStatus: r.reviewStatus ?? 'PENDING_REVIEW',
+      reviewedByUid: r.reviewedByUid ?? '',
+      reviewedAt: formatFirestoreTimestamp(r.reviewedAt),
+      reviewRationale: r.reviewRationale ?? '',
       methodologyVersion: r.methodologyVersion,
       estimatedWeightGrams: r.estimatedWeightGrams ?? '',
       measuredWeightGrams: r.measuredWeightGrams ?? '',
@@ -148,6 +179,10 @@ export function ImpactAnalyticsPage() {
         'passportId',
         'outcomeType',
         'verificationLevel',
+        'reviewStatus',
+        'reviewedByUid',
+        'reviewedAt',
+        'reviewRationale',
         'methodologyVersion',
         'estimatedWeightGrams',
         'measuredWeightGrams',
@@ -159,7 +194,8 @@ export function ImpactAnalyticsPage() {
       ],
       rows,
     );
-    downloadCsvFile(`rebirth-os-impact-report-${new Date().toISOString().slice(0, 10)}.csv`, csv);
+    const suffix = includeAuditLedger ? 'audit-ledger' : 'net-approved-outcomes';
+    downloadCsvFile(`rebirth-os-${suffix}-${new Date().toISOString().slice(0, 10)}.csv`, csv);
   };
 
   return (
@@ -169,28 +205,45 @@ export function ImpactAnalyticsPage() {
           <div>
             <h1 className="text-2xl font-semibold text-slate-900">Impact Analytics & SDG 12 Reporting</h1>
             <p className="mt-1 text-sm text-slate-600">
-              Methodology v{summary.methodologyVersion} · Only completed, documented recovery
-              outcomes count. Deduplicated by asset to prevent double counting.
+              Methodology v{summary.methodologyVersion} · Net CSV includes deduplicated APPROVED outcomes with documentary evidence only. Full Audit CSV preserves drafts, pending, and rejected claims.
             </p>
           </div>
-          <Button variant="outline" onClick={handleExportCsv} disabled={records.length === 0}>
-            <Download className="h-4 w-4" aria-hidden="true" />
-            Export CSV Report
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              onClick={() => handleExportCsv(false)}
+              disabled={netExportRecords.length === 0}
+              title={
+                netExportRecords.length === 0
+                  ? 'No admin-approved evidenced outcomes ready for Net export'
+                  : undefined
+              }
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              Export Net CSV ({netExportRecords.length})
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => handleExportCsv(true)}
+              disabled={records.length === 0}
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              Export Full Audit CSV
+            </Button>
+          </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Card>
             <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
-              Documented Outcomes
+              Net Approved Outcomes
             </p>
             <p className="mt-2 text-2xl font-semibold text-slate-900">
-              {summary.totalDocumentedOutcomes}
+              {summary.approvedOutcomeCount}
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              {summary.verifiedOutcomeCount} verified · {summary.attestedOutcomeCount} attested ·{' '}
-              {summary.recordedOutcomeCount} recorded
-              {summary.rejectedRecordCount > 0 ? ` · ${summary.rejectedRecordCount} rejected` : ''}
+              {summary.totalDocumentedOutcomes} documented · {summary.pendingReviewCount} pending ·{' '}
+              {summary.correctionRequestedCount} correction · {summary.rejectedRecordCount} rejected
             </p>
           </Card>
           <Card>
@@ -336,7 +389,7 @@ export function ImpactAnalyticsPage() {
                   <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                     <div>
                       <p className="font-medium text-slate-900">
-                        {r.outcomeType} · Passport {r.passportId}
+                        {formatEnumLabel(r.outcomeType)} · Passport {r.passportId}
                       </p>
                       <p className="text-xs text-slate-500">
                         Measured: {r.measuredWeightGrams ? `${r.measuredWeightGrams} g` : 'N/A'} ·
@@ -361,7 +414,7 @@ export function ImpactAnalyticsPage() {
                                 : 'amber'
                           }
                         >
-                          {r.reviewStatus}
+                          {formatEnumLabel(r.reviewStatus)}
                         </Badge>
                       )}
                       <VerificationBadge level={r.verificationLevel} />

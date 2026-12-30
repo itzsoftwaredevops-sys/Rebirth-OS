@@ -97,7 +97,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loadUserData]);
 
   const refreshSession = useCallback(async () => {
-    await loadUserData(firebaseUser);
+    const { auth } = getFirebaseServices();
+    const target = auth.currentUser ?? firebaseUser;
+    if (target && typeof target.reload === 'function') {
+      try {
+        await target.reload();
+      } catch {
+        // Keep existing Auth object if offline/reload fails; Firestore refresh still runs below
+      }
+    }
+    const refreshedUser = auth.currentUser ?? firebaseUser;
+    setFirebaseUser(refreshedUser);
+    await loadUserData(refreshedUser);
   }, [firebaseUser, loadUserData]);
 
   const signOut = useCallback(async () => {

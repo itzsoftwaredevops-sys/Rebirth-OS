@@ -6,11 +6,23 @@ import {
   signOut,
   updateProfile,
 } from 'firebase/auth';
-import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDoc,
+  serverTimestamp,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import { CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } from '@/config/policies';
 import type { UserProfile } from '@/domain/types';
 import { getFirebaseServices } from '@/infrastructure/firebase/client';
-import type { LoginInput, RegisterAccountInput } from '@/validation/schemas';
-import { recordAuditLog } from './auditService';
+import type {
+  CompleteIncompleteRegistrationInput,
+  LoginInput,
+  RegisterAccountInput,
+} from '@/validation/schemas';
+import { buildAuditLogPayload, recordAuditLog } from './auditService';
 
 /**
  * Maps Firebase Auth errors to user-safe messages that do not reveal
@@ -40,43 +52,160 @@ export function sanitizeAuthError(error: unknown): string {
   }
 }
 
-export async function registerAccount(input: RegisterAccountInput): Promise<UserProfile> {
-  const { auth, db } = getFirebaseServices();
-  const credential = await createUserWithEmailAndPassword(auth, input.email, input.password);
+/**
+ * Distinct error raised when Firebase Authentication account creation succeeded (or an
+ * active Auth session exists) but Firestore profile + policy-acceptance persistence failed.
+ * Prevents masking persistence failures behind generic Auth error copy (B-4).
+ */
+export class RegistrationPersistenceError extends Error {
+  constructor(
+    message = 'Your authentication session exists, but saving your profile and policy acceptance failed. Retry now to finish setup.',
+  ) {
+    super(message);
+    this.name = 'RegistrationPersistenceError';
+  }
+}
 
-  await updateProfile(credential.user, { displayName: input.displayName });
+export async function registerAccount(
+  input: RegisterAccountInput | CompleteIncompleteRegistrationInput,
+): Promise<UserProfile> {
+  if (input.acceptedTerms !== true) {
+    throw new Error('Explicit acceptance of the Terms of Service and Privacy Policy is required.');
+  }
+
+  const { auth, db } = getFirebaseServices();
+  const normalizedEmail = input.email.trim().toLowerCase();
+
+  // Support safe passwordless retry when Firebase Auth session already exists for this email (B-4)
+  let user = auth.currentUser;
+  if (!user || user.email?.toLowerCase() !== normalizedEmail) {
+    const password = 'password' in input ? input.password : '';
+    if (!password || password.length < 8) {
+      throw new Error('Password must be at least 8 characters to create a new account.');
+    }
+    const credential = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
+    user = credential.user;
+    await updateProfile(user, { displayName: input.displayName.trim() });
+  }
 
   const now = new Date().toISOString();
+  const acceptedServerTs = serverTimestamp();
+  const acceptanceRef = doc(collection(db, 'users', user.uid, 'policyAcceptances'));
   const profile: UserProfile = {
-    uid: credential.user.uid,
-    displayName: input.displayName,
-    email: input.email.toLowerCase(),
+    uid: user.uid,
+    displayName: input.displayName.trim(),
+    email: normalizedEmail,
     countryCode: input.countryCode.toUpperCase(),
     locale: input.locale,
     platformRole: 'USER',
     status: 'ACTIVE',
+    termsAcceptedVersion: CURRENT_TERMS_VERSION,
+    privacyAcceptedVersion: CURRENT_PRIVACY_VERSION,
+    termsAcceptedAt: acceptedServerTs,
+    latestPolicyAcceptanceId: acceptanceRef.id,
+    latestPolicyAcceptedAt: acceptedServerTs,
     createdAt: now,
     updatedAt: now,
   };
 
-  await setDoc(doc(db, 'users', credential.user.uid), profile);
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'users', user.uid), profile);
+  batch.set(acceptanceRef, {
+    uid: user.uid,
+    termsVersion: CURRENT_TERMS_VERSION,
+    privacyVersion: CURRENT_PRIVACY_VERSION,
+    acceptedAt: acceptedServerTs,
+    source: 'REGISTRATION',
+  });
+  batch.set(
+    doc(collection(db, 'auditLogs')),
+    buildAuditLogPayload(
+      {
+        actorUid: user.uid,
+        organisationId: null,
+        action: 'ACCOUNT_REGISTERED',
+        targetCollection: 'users',
+        targetId: user.uid,
+        metadata: {
+          countryCode: profile.countryCode,
+          termsAcceptedVersion: CURRENT_TERMS_VERSION,
+          privacyAcceptedVersion: CURRENT_PRIVACY_VERSION,
+          policyAcceptanceId: acceptanceRef.id,
+        },
+      },
+      now,
+    ),
+  );
+
+  // Never report registration succeeded if Firestore profile + acceptance batch fails
+  try {
+    await batch.commit();
+  } catch (err) {
+    const detail = err instanceof Error && err.message.toLowerCase().includes('permission')
+      ? 'Registration profile & policy acceptance could not be verified by database rules. Retry now to finish setup.'
+      : 'Your account sign-in was created, but saving your profile and policy acceptance failed. Keep this tab open and click Create account again to finish setup.';
+    throw new RegistrationPersistenceError(detail);
+  }
 
   try {
-    await sendEmailVerification(credential.user);
+    await sendEmailVerification(user);
   } catch {
     // Non-fatal in local emulator or offline setups
   }
 
-  await recordAuditLog({
-    actorUid: credential.user.uid,
-    organisationId: null,
-    action: 'ACCOUNT_REGISTERED',
-    targetCollection: 'users',
-    targetId: credential.user.uid,
-    metadata: { countryCode: profile.countryCode },
-  });
-
   return profile;
+}
+
+export async function recordPolicyAcceptance(
+  uid: string,
+  versions: { termsVersion: string; privacyVersion: string } = {
+    termsVersion: CURRENT_TERMS_VERSION,
+    privacyVersion: CURRENT_PRIVACY_VERSION,
+  },
+): Promise<{ acceptanceId: string; termsVersion: string; privacyVersion: string }> {
+  const termsVersion = versions.termsVersion.trim();
+  const privacyVersion = versions.privacyVersion.trim();
+  if (termsVersion.length < 3 || privacyVersion.length < 3) {
+    throw new Error('Valid Terms and Privacy Policy versions are required.');
+  }
+
+  const { db } = getFirebaseServices();
+  const now = new Date().toISOString();
+  const acceptedServerTs = serverTimestamp();
+  const acceptanceRef = doc(collection(db, 'users', uid, 'policyAcceptances'));
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'users', uid), {
+    termsAcceptedVersion: termsVersion,
+    privacyAcceptedVersion: privacyVersion,
+    latestPolicyAcceptanceId: acceptanceRef.id,
+    latestPolicyAcceptedAt: acceptedServerTs,
+    updatedAt: now,
+  });
+  batch.set(acceptanceRef, {
+    uid,
+    termsVersion,
+    privacyVersion,
+    acceptedAt: acceptedServerTs,
+    source: 'REACCEPTANCE',
+  });
+  batch.set(
+    doc(collection(db, 'auditLogs')),
+    buildAuditLogPayload(
+      {
+        actorUid: uid,
+        organisationId: null,
+        action: 'POLICY_REACCEPTED',
+        targetCollection: `users/${uid}/policyAcceptances`,
+        targetId: acceptanceRef.id,
+        metadata: { termsVersion, privacyVersion },
+      },
+      now,
+    ),
+  );
+
+  await batch.commit();
+  return { acceptanceId: acceptanceRef.id, termsVersion, privacyVersion };
 }
 
 export async function loginAccount(input: LoginInput): Promise<void> {

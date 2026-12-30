@@ -14,6 +14,7 @@ import {
   Select,
   Textarea,
 } from '@/components/ui/primitives';
+import { formatEnumLabel } from '@/domain/displayLabels';
 import type { ResourceAssessment } from '@/domain/types';
 import { useAuth } from '@/features/auth/AuthContext';
 import { listAssessments, runAndSaveAssessment } from '@/services/assessmentService';
@@ -142,7 +143,7 @@ export function AssessmentPage() {
                   <option value="">-- Choose a resource --</option>
                   {resourcesQuery.data.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {r.title} ({r.condition} · {r.lifecycleStatus})
+                      {r.title} ({formatEnumLabel(r.condition)} · {formatEnumLabel(r.lifecycleStatus)})
                     </option>
                   ))}
                 </Select>
@@ -234,7 +235,7 @@ export function AssessmentPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Badge tone={latestResult.recommendation === 'SPECIALIST_REVIEW_REQUIRED' ? 'rose' : 'emerald'}>
-                  {latestResult.recommendation}
+                  {formatEnumLabel(latestResult.recommendation)}
                 </Badge>
                 {latestResult.humanReviewRequired && (
                   <Badge tone="amber">Human Review Required</Badge>
@@ -297,7 +298,7 @@ export function AssessmentPage() {
                     </div>
                     <div className="flex items-center gap-2">
                       <Badge tone={a.recommendation === 'SPECIALIST_REVIEW_REQUIRED' ? 'rose' : 'emerald'}>
-                        {a.recommendation}
+                        {formatEnumLabel(a.recommendation)}
                       </Badge>
                       <span className="text-xs text-slate-500">{a.confidenceScore}%</span>
                     </div>

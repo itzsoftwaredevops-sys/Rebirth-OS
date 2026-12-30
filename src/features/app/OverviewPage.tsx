@@ -53,19 +53,19 @@ export function OverviewPage() {
 
   return (
     <AppShellLayout>
-      <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-semibold text-slate-900">
+      <div className="space-y-8">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="space-y-1.5">
+            <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
               Welcome, {profile?.displayName ?? 'User'}
             </h1>
-            <p className="mt-1 text-sm text-slate-600">
+            <p className="text-sm text-slate-600">
               {activeMembership
                 ? `Active Organisation: ${activeMembership.organisation.name} (${activeMembership.membership.role})`
                 : 'Operating in your Personal Workspace.'}
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2.5">
             <Link
               to="/app/resources/new"
               className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-800 px-4 text-sm font-medium text-white hover:bg-emerald-700"
@@ -84,45 +84,53 @@ export function OverviewPage() {
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card>
+          <Card className="flex h-full flex-col justify-between gap-4 p-5">
             <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
               Registered Resources
             </p>
-            <p className="mt-2 text-2xl font-semibold text-slate-900">{resources.length}</p>
-            <p className="mt-1 text-xs text-slate-500">
-              {awaitingAssessment} awaiting assessment
-            </p>
+            <div className="space-y-1">
+              <p className="text-2xl font-semibold tabular-nums text-slate-900">
+                {resources.length}
+              </p>
+              <p className="text-xs text-slate-500">{awaitingAssessment} awaiting assessment</p>
+            </div>
           </Card>
-          <Card>
+          <Card className="flex h-full flex-col justify-between gap-4 p-5">
             <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
               Active Recoveries
             </p>
-            <p className="mt-2 text-2xl font-semibold text-slate-900">{activeRecoveries}</p>
-            <p className="mt-1 text-xs text-slate-500">
-              {passports.length} Digital Rebirth Passport(s)
-            </p>
+            <div className="space-y-1">
+              <p className="text-2xl font-semibold tabular-nums text-slate-900">
+                {activeRecoveries}
+              </p>
+              <p className="text-xs text-slate-500">
+                {passports.length} Digital Rebirth Passport(s)
+              </p>
+            </div>
           </Card>
-          <Card>
+          <Card className="flex h-full flex-col justify-between gap-4 p-5">
             <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
               Documented Outcomes
             </p>
-            <p className="mt-2 text-2xl font-semibold text-slate-900">
-              {impactSummary.totalDocumentedOutcomes}
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              {impactSummary.verifiedOutcomeCount} independently verified
-            </p>
+            <div className="space-y-1">
+              <p className="text-2xl font-semibold tabular-nums text-slate-900">
+                {impactSummary.totalDocumentedOutcomes}
+              </p>
+              <p className="text-xs text-slate-500">
+                {impactSummary.verifiedOutcomeCount} independently verified
+              </p>
+            </div>
           </Card>
-          <Card>
+          <Card className="flex h-full flex-col justify-between gap-4 p-5">
             <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
               Verified Mass / Workspaces
             </p>
-            <p className="mt-2 text-2xl font-semibold text-slate-900">
-              {gramsToKilograms(impactSummary.totalVerifiedWeightGrams)} kg
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              {memberships.length} org membership(s)
-            </p>
+            <div className="space-y-1">
+              <p className="text-2xl font-semibold tabular-nums text-slate-900">
+                {gramsToKilograms(impactSummary.totalVerifiedWeightGrams)} kg
+              </p>
+              <p className="text-xs text-slate-500">{memberships.length} org membership(s)</p>
+            </div>
           </Card>
         </div>
 

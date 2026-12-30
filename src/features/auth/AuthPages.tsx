@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Recycle } from 'lucide-react';
 import {
   AlertBanner,
   Button,
@@ -13,29 +12,47 @@ import {
   Select,
 } from '@/components/ui/primitives';
 import { COUNTRY_CONFIGURATIONS } from '@/config/countries';
+import { CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } from '@/config/policies';
 import {
+  RegistrationPersistenceError,
   loginAccount,
+  logoutAccount,
   registerAccount,
   requestPasswordReset,
   resendVerificationEmail,
   sanitizeAuthError,
 } from '@/services/authService';
 import {
+  completeIncompleteRegistrationSchema,
   loginSchema,
   registerAccountSchema,
+  type CompleteIncompleteRegistrationInput,
   type LoginInput,
   type RegisterAccountInput,
 } from '@/validation/schemas';
 import { useAuth } from './AuthContext';
+import { PasswordField } from './PasswordField';
+import { passwordCheck } from './passwordCheck';
 
-function AuthFrame({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
+function AuthFrame({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string;
+  subtitle: string;
+  children: React.ReactNode;
+}) {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-12">
-      <Link to="/" className="mb-6 flex items-center gap-2">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-800 text-white">
-          <Recycle className="h-5 w-5" aria-hidden="true" />
-        </div>
-        <span className="text-base font-semibold text-slate-900">REBIRTH OS</span>
+      <Link to="/" className="mb-6 inline-flex items-center">
+        <img
+          src="/brand/rebirth-os-logo-compact.webp"
+          alt="REBIRTH OS"
+          width={872}
+          height={366}
+          className="block h-12 w-auto"
+        />
       </Link>
       <Card className="w-full max-w-md">
         <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
@@ -95,13 +112,17 @@ export function LoginPage() {
               Forgot password?
             </Link>
           </div>
-          <Input
+          <PasswordField
+            label="password"
             id="login-password"
-            type="password"
             autoComplete="current-password"
+            aria-invalid={!!errors.password}
+            aria-describedby="login-password-error"
             {...register('password')}
           />
-          <FieldError message={errors.password?.message} />
+          <div id="login-password-error">
+            <FieldError message={errors.password?.message} />
+          </div>
         </div>
 
         <Button type="submit" loading={isSubmitting} className="w-full">
@@ -121,36 +142,175 @@ export function LoginPage() {
 
 export function RegisterPage() {
   const navigate = useNavigate();
+  const { firebaseUser, profile, refreshSession } = useAuth();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [confirmation, setConfirmation] = useState('');
+  const [checked, setChecked] = useState(false);
+  const incompleteSession = Boolean(firebaseUser && !profile);
 
   const {
     register,
+    watch,
     handleSubmit,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, isSubmitted },
   } = useForm<RegisterAccountInput>({
     resolver: zodResolver(registerAccountSchema),
     defaultValues: {
+      displayName: firebaseUser?.displayName ?? '',
+      email: firebaseUser?.email ?? '',
       countryCode: 'NG',
       locale: 'en-NG',
     },
   });
 
-  const onSubmit = async (data: RegisterAccountInput) => {
+  const recoveryForm = useForm<CompleteIncompleteRegistrationInput>({
+    resolver: zodResolver(completeIncompleteRegistrationSchema),
+    defaultValues: {
+      displayName: firebaseUser?.displayName ?? '',
+      email: firebaseUser?.email ?? '',
+      countryCode: 'NG',
+      locale: 'en-NG',
+    },
+  });
+
+  const password = watch('password') ?? '';
+  const matchMessage = passwordCheck(password, confirmation);
+  const confirmInvalid = Boolean(matchMessage) && (checked || isSubmitted || confirmation.length > 0);
+
+  const onSubmit = async (data: RegisterAccountInput | CompleteIncompleteRegistrationInput) => {
+    if (!incompleteSession && 'password' in data && passwordCheck(data.password, confirmation)) {
+      setChecked(true);
+      document.getElementById('reg-confirm')?.focus();
+      return;
+    }
     setErrorMessage(null);
     try {
       await registerAccount(data);
+      await refreshSession();
       navigate('/auth/verify-email', { replace: true });
     } catch (err) {
-      setErrorMessage(sanitizeAuthError(err));
+      if (err instanceof RegistrationPersistenceError) {
+        setErrorMessage(err.message);
+      } else {
+        setErrorMessage(sanitizeAuthError(err));
+      }
     }
   };
+
+  if (incompleteSession && firebaseUser?.email) {
+    return (
+      <AuthFrame
+        title="Finish your REBIRTH OS setup"
+        subtitle="Your sign-in session is active; save your profile and accept the current policies to unlock your workspace."
+      >
+        <form onSubmit={recoveryForm.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+          {!errorMessage ? (
+            <AlertBanner
+              tone="warning"
+              message="Your Firebase Authentication account already exists, but saving your Firestore profile and policy acceptance did not complete. No password is needed to finish setup."
+            />
+          ) : null}
+          {errorMessage && <AlertBanner tone="error" message={errorMessage} />}
+
+          <div>
+            <FieldLabel htmlFor="rec-name" required>
+              Full name
+            </FieldLabel>
+            <Input id="rec-name" autoComplete="name" {...recoveryForm.register('displayName')} />
+            <FieldError message={recoveryForm.formState.errors.displayName?.message} />
+          </div>
+
+          <div>
+            <FieldLabel htmlFor="rec-email" required>
+              Authenticated email address
+            </FieldLabel>
+            <Input
+              id="rec-email"
+              type="email"
+              readOnly
+              className="bg-slate-100 text-slate-600"
+              {...recoveryForm.register('email')}
+            />
+            <FieldError message={recoveryForm.formState.errors.email?.message} />
+          </div>
+
+          <div>
+            <FieldLabel htmlFor="rec-country" required>
+              Country
+            </FieldLabel>
+            <Select id="rec-country" {...recoveryForm.register('countryCode')}>
+              {COUNTRY_CONFIGURATIONS.map((c) => (
+                <option key={c.countryCode} value={c.countryCode}>
+                  {c.name} ({c.currencyCode})
+                </option>
+              ))}
+            </Select>
+            <FieldError message={recoveryForm.formState.errors.countryCode?.message} />
+          </div>
+
+          <label className="flex items-start gap-2.5 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              aria-describedby="rec-policy-versions"
+              className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300 text-emerald-800 focus:ring-emerald-700"
+              {...recoveryForm.register('acceptedTerms')}
+            />
+            <span>
+              I accept the{' '}
+              <Link
+                to="/terms"
+                className="font-semibold text-emerald-800 underline decoration-emerald-700/50 underline-offset-2 hover:text-emerald-950"
+              >
+                Terms of Service
+              </Link>{' '}
+              <span className="text-xs text-slate-500">(Draft v{CURRENT_TERMS_VERSION})</span> and{' '}
+              <Link
+                to="/privacy"
+                className="font-semibold text-emerald-800 underline decoration-emerald-700/50 underline-offset-2 hover:text-emerald-950"
+              >
+                Privacy Policy
+              </Link>{' '}
+              <span className="text-xs text-slate-500">(Draft v{CURRENT_PRIVACY_VERSION})</span>.
+              <span id="rec-policy-versions" className="mt-0.5 block text-xs text-slate-500">
+                Draft versions pending external legal review.
+              </span>
+            </span>
+          </label>
+          <FieldError message={recoveryForm.formState.errors.acceptedTerms?.message} />
+
+          <Button type="submit" loading={recoveryForm.formState.isSubmitting} className="w-full">
+            Complete registration &amp; accept policies
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full"
+            onClick={() => void logoutAccount().then(() => setErrorMessage(null))}
+          >
+            Sign out &amp; use a different account
+          </Button>
+        </form>
+      </AuthFrame>
+    );
+  }
 
   return (
     <AuthFrame
       title="Create your REBIRTH OS account"
       subtitle="Free community accounts for individuals; create an organisation after sign-in."
     >
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+      <form
+        onSubmit={handleSubmit(onSubmit, () => setChecked(true))}
+        className="space-y-4"
+        noValidate
+      >
+        {incompleteSession && !errorMessage ? (
+          <AlertBanner
+            tone="warning"
+            message="Your authentication sign-in is active, but your profile and policy acceptance have not been saved yet. Confirm the Terms and Privacy Policy below to finish registration."
+          />
+        ) : null}
         {errorMessage && <AlertBanner tone="error" message={errorMessage} />}
 
         <div>
@@ -173,13 +333,50 @@ export function RegisterPage() {
           <FieldLabel htmlFor="reg-password" required>
             Password (minimum 8 characters)
           </FieldLabel>
-          <Input
+          <PasswordField
+            label="password"
             id="reg-password"
-            type="password"
             autoComplete="new-password"
+            aria-invalid={!!errors.password}
+            aria-describedby="reg-password-error"
             {...register('password')}
           />
-          <FieldError message={errors.password?.message} />
+          <div id="reg-password-error">
+            <FieldError message={errors.password?.message} />
+          </div>
+        </div>
+
+        <div>
+          <FieldLabel htmlFor="reg-confirm" required>
+            Confirm password
+          </FieldLabel>
+          <PasswordField
+            label="password confirmation"
+            id="reg-confirm"
+            autoComplete="new-password"
+            required
+            value={confirmation}
+            aria-invalid={confirmInvalid}
+            aria-describedby="reg-match"
+            onChange={(e) => setConfirmation(e.currentTarget.value)}
+            onBlur={() => setChecked(true)}
+          />
+          <p
+            id="reg-match"
+            role="status"
+            aria-live="polite"
+            className={
+              confirmInvalid
+                ? 'mt-1 min-h-5 text-sm text-rose-700'
+                : 'mt-1 min-h-5 text-sm text-emerald-800'
+            }
+          >
+            {confirmInvalid
+              ? matchMessage
+              : confirmation && !errors.password && password.length >= 8 && password.length <= 128
+                ? 'Passwords match.'
+                : ''}
+          </p>
         </div>
 
         <div>
@@ -196,22 +393,32 @@ export function RegisterPage() {
           <FieldError message={errors.countryCode?.message} />
         </div>
 
-        <label className="flex items-start gap-2.5 text-xs text-slate-600">
+        <label className="flex items-start gap-2.5 text-sm text-slate-700">
           <input
             type="checkbox"
-            className="mt-0.5 rounded border-slate-300 text-emerald-800 focus:ring-emerald-700"
+            aria-describedby="reg-policy-versions"
+            className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300 text-emerald-800 focus:ring-emerald-700"
             {...register('acceptedTerms')}
           />
           <span>
             I accept the{' '}
-            <Link to="/terms" className="font-medium text-emerald-800 hover:underline">
+            <Link
+              to="/terms"
+              className="font-semibold text-emerald-800 underline decoration-emerald-700/50 underline-offset-2 hover:text-emerald-950"
+            >
               Terms of Service
             </Link>{' '}
-            and{' '}
-            <Link to="/privacy" className="font-medium text-emerald-800 hover:underline">
+            <span className="text-xs text-slate-500">(Draft v{CURRENT_TERMS_VERSION})</span> and{' '}
+            <Link
+              to="/privacy"
+              className="font-semibold text-emerald-800 underline decoration-emerald-700/50 underline-offset-2 hover:text-emerald-950"
+            >
               Privacy Policy
-            </Link>
-            .
+            </Link>{' '}
+            <span className="text-xs text-slate-500">(Draft v{CURRENT_PRIVACY_VERSION})</span>.
+            <span id="reg-policy-versions" className="mt-0.5 block text-xs text-slate-500">
+              Draft versions pending external legal review.
+            </span>
           </span>
         </label>
         <FieldError message={errors.acceptedTerms?.message} />

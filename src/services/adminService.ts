@@ -2,19 +2,27 @@ import {
   collection,
   deleteField,
   doc,
+  getCountFromServer,
   getDoc,
   getDocs,
   limit,
   orderBy,
   query,
   runTransaction,
+  serverTimestamp,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
   canTransitionPartnerStatus,
   normalizePartnerVerificationStatus,
 } from '@/domain/lifecycle';
+import {
+  sanitizePublicHardwareField,
+  sanitizePublicResourceTitle,
+  UserFacingValidationError,
+} from '@/domain/privacy';
 import type {
   AccountStatus,
   DigitalRebirthPassport,
@@ -221,6 +229,9 @@ export async function adminVerifyPassportIndependently(
   const now = new Date().toISOString();
   const passportRef = doc(db, 'passports', passportId);
   const auditRef = doc(collection(db, 'auditLogs'));
+  const privateEventsSnap = await getDocs(
+    query(collection(db, 'passports', passportId, 'events'), limit(100)),
+  ).catch(() => null);
 
   await runTransaction(db, async (tx) => {
     const passportSnap = await tx.get(passportRef);
@@ -234,6 +245,38 @@ export async function adminVerifyPassportIndependently(
         ? doc(db, 'publicPassports', passportData.passportNumber)
         : null;
     const publicSnap = publicRef ? await tx.get(publicRef) : null;
+
+    let verifiedPublicEventIds: string[] = [];
+    if (publicRef && !publicSnap?.exists()) {
+      if (!privateEventsSnap || privateEventsSnap.docs.length >= 100) {
+        throw new UserFacingValidationError(
+          'Cannot recreate missing public passport projection without a complete, bounded event inventory. Complete Stage C timeline reconciliation first.',
+        );
+      }
+      const mirrorChecks = await Promise.all(
+        privateEventsSnap.docs.map((d) =>
+          tx.get(doc(db, 'publicPassports', passportData.passportNumber, 'events', d.id)),
+        ),
+      );
+      const backedIds: string[] = [];
+      for (let i = 0; i < privateEventsSnap.docs.length; i += 1) {
+        const privDoc = privateEventsSnap.docs[i]!;
+        const pubDoc = mirrorChecks[i];
+        if (pubDoc?.exists()) {
+          const privHash = (privDoc.data() as { eventHash?: unknown }).eventHash;
+          const pubHash = (pubDoc.data() as { eventHash?: unknown }).eventHash;
+          if (typeof privHash === 'string' && privHash === pubHash) {
+            backedIds.push(privDoc.id);
+          }
+        }
+      }
+      if (privateEventsSnap.docs.length > 0 && backedIds.length === 0) {
+        throw new UserFacingValidationError(
+          'Refusing to create a public passport projection with an empty event index while private custody events exist. Complete Stage C timeline reconciliation first.',
+        );
+      }
+      verifiedPublicEventIds = backedIds;
+    }
 
     tx.update(passportRef, {
       verificationLevel: 'INDEPENDENTLY_VERIFIED',
@@ -250,14 +293,15 @@ export async function adminVerifyPassportIndependently(
         tx.set(publicRef, {
           passportId: passportSnap.id,
           passportNumber: passportData.passportNumber,
-          resourceTitle: passportData.resourceTitle,
+          resourceTitle: sanitizePublicResourceTitle(passportData.resourceTitle),
           categoryId: passportData.categoryId,
-          manufacturer: passportData.manufacturer,
-          model: passportData.model,
+          manufacturer: sanitizePublicHardwareField(passportData.manufacturer),
+          model: sanitizePublicHardwareField(passportData.model),
           condition: passportData.condition,
           currentStatus: passportData.currentStatus,
           verificationLevel: 'INDEPENDENTLY_VERIFIED',
           finalOutcome: passportData.finalOutcome,
+          publicEventIds: verifiedPublicEventIds,
           createdAt: passportData.createdAt,
           updatedAt: now,
         });
@@ -338,72 +382,124 @@ export async function adminReviewImpactRecord(options: {
 }): Promise<void> {
   const rationale = options.rationale.trim();
   if (rationale.length < 5) {
-    throw new Error('Provide an evidence rationale (at least 5 characters) for the decision.');
+    throw new UserFacingValidationError(
+      'Provide an evidence rationale (at least 5 characters) for the decision.',
+    );
   }
   if (options.decision === 'APPROVED' && options.record.actorUid === options.reviewerUid) {
-    throw new Error('Administrators cannot approve impact records they submitted themselves.');
+    throw new UserFacingValidationError(
+      'Administrators cannot approve impact records they submitted themselves.',
+    );
   }
   if (
     options.verifiedWeightGrams !== null &&
     (!Number.isInteger(options.verifiedWeightGrams) || options.verifiedWeightGrams <= 0)
   ) {
-    throw new Error('Verified mass must be a positive integer in grams when provided.');
+    throw new UserFacingValidationError(
+      'Verified mass must be a positive integer in grams when provided.',
+    );
   }
 
   const { db } = getFirebaseServices();
-  const now = new Date().toISOString();
-  const nextVerificationLevel =
-    options.decision === 'APPROVED'
-      ? 'INDEPENDENTLY_VERIFIED'
-      : options.record.verificationLevel === 'INDEPENDENTLY_VERIFIED'
-        ? 'ATTESTED'
-        : options.record.verificationLevel;
-  const nextVerifiedWeight =
-    options.decision === 'APPROVED'
-      ? options.verifiedWeightGrams ?? options.record.measuredWeightGrams
-      : null;
+  const recordRef = doc(db, 'impactRecords', options.record.id);
 
-  const history = [
-    ...(options.record.reviewHistory ?? []),
-    {
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(recordRef);
+    const liveData = snap.exists()
+      ? ({ id: snap.id, ...(snap.data() as Omit<ImpactRecord, 'id'>) } as ImpactRecord)
+      : options.record;
+
+    if (options.decision === 'APPROVED' && liveData.actorUid === options.reviewerUid) {
+      throw new UserFacingValidationError(
+        'Administrators cannot approve impact records they submitted themselves.',
+      );
+    }
+
+    const nextVerifiedWeight =
+      options.decision === 'APPROVED'
+        ? options.verifiedWeightGrams ?? liveData.measuredWeightGrams
+        : null;
+
+    if (options.decision === 'APPROVED') {
+      const trimmedEvidence = liveData.evidenceReference?.trim() ?? '';
+      if (trimmedEvidence.length < 3) {
+        throw new UserFacingValidationError(
+          'Cannot approve an impact record without a valid documentary evidence reference (at least 3 characters). Request correction instead.',
+        );
+      }
+      if (
+        nextVerifiedWeight === null ||
+        !Number.isInteger(nextVerifiedWeight) ||
+        nextVerifiedWeight <= 0
+      ) {
+        throw new UserFacingValidationError(
+          'Cannot approve an impact record without a positive verified or measured mass in grams.',
+        );
+      }
+    }
+
+    const nowDate = new Date();
+    const nowIso = nowDate.toISOString();
+    const reviewEventRef = doc(collection(db, 'impactRecords', options.record.id, 'reviewEvents'));
+    const nextVerificationLevel =
+      options.decision === 'APPROVED'
+        ? 'INDEPENDENTLY_VERIFIED'
+        : liveData.verificationLevel === 'INDEPENDENTLY_VERIFIED'
+          ? 'ATTESTED'
+          : liveData.verificationLevel;
+
+    // Preserve exact raw reviewHistory prefix entries from live snapshot so List.concat() holds
+    const priorHistory = Array.isArray(liveData.reviewHistory) ? liveData.reviewHistory : [];
+    const history = [
+      ...priorHistory,
+      {
+        reviewEventId: reviewEventRef.id,
+        decision: options.decision,
+        reviewerUid: options.reviewerUid,
+        rationale,
+        verifiedWeightGrams: nextVerifiedWeight,
+      },
+    ];
+
+    tx.set(reviewEventRef, {
+      reviewEventId: reviewEventRef.id,
+      impactRecordId: options.record.id,
       decision: options.decision,
       reviewerUid: options.reviewerUid,
       rationale,
       verifiedWeightGrams: nextVerifiedWeight,
-      reviewedAt: now,
-    },
-  ];
-
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'impactRecords', options.record.id), {
-    reviewStatus: options.decision,
-    reviewedByUid: options.reviewerUid,
-    reviewedAt: now,
-    reviewRationale: rationale,
-    verificationLevel: nextVerificationLevel,
-    verifiedWeightGrams: nextVerifiedWeight,
-    reviewHistory: history,
-  });
-  batch.set(
-    doc(collection(db, 'auditLogs')),
-    buildAuditLogPayload(
-      {
-        actorUid: options.reviewerUid,
-        organisationId: options.record.organisationId,
-        action: 'IMPACT_RECORD_REVIEWED',
-        targetCollection: 'impactRecords',
-        targetId: options.record.id,
-        metadata: {
-          decision: options.decision,
-          verificationLevel: nextVerificationLevel,
-          verifiedWeightGrams: nextVerifiedWeight,
-          rationale,
+      reviewedAt: serverTimestamp(),
+    });
+    tx.update(recordRef, {
+      reviewStatus: options.decision,
+      latestReviewEventId: reviewEventRef.id,
+      reviewedByUid: options.reviewerUid,
+      reviewedAt: serverTimestamp(),
+      reviewRationale: rationale,
+      verificationLevel: nextVerificationLevel,
+      verifiedWeightGrams: nextVerifiedWeight,
+      reviewHistory: history,
+    });
+    tx.set(
+      doc(collection(db, 'auditLogs')),
+      buildAuditLogPayload(
+        {
+          actorUid: options.reviewerUid,
+          organisationId: liveData.organisationId,
+          action: 'IMPACT_RECORD_REVIEWED',
+          targetCollection: 'impactRecords',
+          targetId: options.record.id,
+          metadata: {
+            decision: options.decision,
+            verificationLevel: nextVerificationLevel,
+            verifiedWeightGrams: nextVerifiedWeight,
+            rationale,
+          },
         },
-      },
-      now,
-    ),
-  );
-  await batch.commit();
+        nowIso,
+      ),
+    );
+  });
 }
 
 export interface LegacySupportNotesAuditResult {
@@ -631,4 +727,272 @@ export async function adminResolveDispute(options: {
     ),
   );
   await batch.commit();
+}
+
+export interface CohortMetricsSummary {
+  totalUsers: number | null;
+  totalOrganisations: number | null;
+  verifiedOrganisations: number | null;
+  totalPartners: number | null;
+  verifiedPartners: number | null;
+  expiredVerifiedPartners: number | null;
+  totalResources: number | null;
+  unrecoverableResources: number | null;
+  totalAssessments: number | null;
+  distinctAssessedResources: number | null;
+  assessmentsSampleCapped: boolean;
+  totalPassports: number | null;
+  independentlyVerifiedPassports: number | null;
+  disputedPassports: number | null;
+  totalImpactRecords: number | null;
+  approvedImpactRecords: number | null;
+  distinctApprovedOutcomes: number | null;
+  approvedOutcomesSampleCapped: boolean;
+  attestedImpactRecords: number | null;
+  independentlyVerifiedImpactRecords: number | null;
+  pendingImpactRecords: number | null;
+  rejectedImpactRecords: number | null;
+  openDisputes: number | null;
+  completedInterviews: number | null;
+  unavailableFields: string[];
+  permissionDenied: boolean;
+  errorMessage: string | null;
+  computedAt: string;
+}
+
+function isPermissionDeniedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = String((err as { code?: unknown }).code ?? '').toLowerCase();
+  const message = String((err as { message?: unknown }).message ?? '').toLowerCase();
+  return (
+    code.includes('permission-denied') ||
+    code.includes('permission_denied') ||
+    code.includes('unauthenticated') ||
+    message.includes('permission-denied') ||
+    message.includes('permission denied') ||
+    message.includes('insufficient permissions')
+  );
+}
+
+interface MetricProbeTracker {
+  unavailableFields: string[];
+  permissionDenied: boolean;
+}
+
+async function safeCount(
+  label: string,
+  q: ReturnType<typeof query> | ReturnType<typeof collection>,
+  tracker: MetricProbeTracker,
+): Promise<number | null> {
+  try {
+    const snap = await getCountFromServer(q);
+    return snap.data().count;
+  } catch (err) {
+    tracker.unavailableFields.push(label);
+    if (isPermissionDeniedError(err)) {
+      tracker.permissionDenied = true;
+    }
+    return null;
+  }
+}
+
+async function safeDistinctResourceCount(
+  label: string,
+  q: ReturnType<typeof query>,
+  tracker: MetricProbeTracker,
+  cap = 500,
+): Promise<{ count: number | null; capped: boolean }> {
+  try {
+    const snap = await getDocs(q);
+    const ids = new Set<string>();
+    snap.docs.forEach((d) => {
+      const resourceId = (d.data() as { resourceId?: unknown }).resourceId;
+      if (typeof resourceId === 'string' && resourceId.trim()) {
+        ids.add(resourceId);
+      }
+    });
+    return { count: ids.size, capped: snap.docs.length >= cap };
+  } catch (err) {
+    tracker.unavailableFields.push(label);
+    if (isPermissionDeniedError(err)) {
+      tracker.permissionDenied = true;
+    }
+    return { count: null, capped: false };
+  }
+}
+
+export async function adminGetCohortMetrics(): Promise<CohortMetricsSummary> {
+  const { db } = getFirebaseServices();
+  const nowIso = new Date().toISOString();
+  const tracker: MetricProbeTracker = { unavailableFields: [], permissionDenied: false };
+
+  const [
+    totalUsers,
+    totalOrganisations,
+    verifiedOrganisations,
+    totalPartners,
+    rawVerifiedPartnerCount,
+    totalResources,
+    unrecoverableResources,
+    totalAssessments,
+    totalPassports,
+    independentlyVerifiedPassports,
+    disputedPassports,
+    totalImpactRecords,
+    approvedImpactRecords,
+    attestedImpactRecords,
+    independentlyVerifiedImpactRecords,
+    pendingImpactRecords,
+    rejectedImpactRecords,
+    openDisputes,
+    completedInterviews,
+    verifiedPartnersResult,
+    distinctAssessedResult,
+    distinctApprovedResult,
+  ] = await Promise.all([
+    safeCount('totalUsers', collection(db, 'users'), tracker),
+    safeCount('totalOrganisations', collection(db, 'organisations'), tracker),
+    safeCount(
+      'verifiedOrganisations',
+      query(collection(db, 'organisations'), where('verificationStatus', '==', 'VERIFIED')),
+      tracker,
+    ),
+    safeCount('totalPartners', collection(db, 'partners'), tracker),
+    safeCount(
+      'rawVerifiedPartners',
+      query(collection(db, 'partners'), where('verificationStatus', '==', 'VERIFIED')),
+      tracker,
+    ),
+    safeCount('totalResources', collection(db, 'resources'), tracker),
+    safeCount(
+      'unrecoverableResources',
+      query(collection(db, 'resources'), where('lifecycleStatus', '==', 'UNRECOVERABLE')),
+      tracker,
+    ),
+    safeCount('totalAssessments', collection(db, 'assessments'), tracker),
+    safeCount('totalPassports', collection(db, 'passports'), tracker),
+    safeCount(
+      'independentlyVerifiedPassports',
+      query(collection(db, 'passports'), where('verificationLevel', '==', 'INDEPENDENTLY_VERIFIED')),
+      tracker,
+    ),
+    safeCount(
+      'disputedPassports',
+      query(collection(db, 'passports'), where('currentStatus', '==', 'DISPUTED')),
+      tracker,
+    ),
+    safeCount('totalImpactRecords', collection(db, 'impactRecords'), tracker),
+    safeCount(
+      'approvedImpactRecords',
+      query(collection(db, 'impactRecords'), where('reviewStatus', '==', 'APPROVED')),
+      tracker,
+    ),
+    safeCount(
+      'attestedImpactRecords',
+      query(collection(db, 'impactRecords'), where('verificationLevel', '==', 'ATTESTED')),
+      tracker,
+    ),
+    safeCount(
+      'independentlyVerifiedImpactRecords',
+      query(collection(db, 'impactRecords'), where('verificationLevel', '==', 'INDEPENDENTLY_VERIFIED')),
+      tracker,
+    ),
+    safeCount(
+      'pendingImpactRecords',
+      query(collection(db, 'impactRecords'), where('reviewStatus', '==', 'PENDING_REVIEW')),
+      tracker,
+    ),
+    safeCount(
+      'rejectedImpactRecords',
+      query(collection(db, 'impactRecords'), where('reviewStatus', '==', 'REJECTED')),
+      tracker,
+    ),
+    safeCount('openDisputes', query(collection(db, 'disputes'), where('status', '==', 'OPEN')), tracker),
+    safeCount(
+      'completedInterviews',
+      query(collection(db, 'stakeholderInterviews'), where('status', '==', 'COMPLETED')),
+      tracker,
+    ),
+    getDocs(
+      query(collection(db, 'partners'), where('verificationStatus', '==', 'VERIFIED'), limit(200)),
+    ).catch((err) => {
+      if (isPermissionDeniedError(err)) {
+        tracker.permissionDenied = true;
+      }
+      return null;
+    }),
+    safeDistinctResourceCount(
+      'distinctAssessedResources',
+      query(collection(db, 'assessments'), limit(500)),
+      tracker,
+      500,
+    ),
+    safeDistinctResourceCount(
+      'distinctApprovedOutcomes',
+      query(collection(db, 'impactRecords'), where('reviewStatus', '==', 'APPROVED'), limit(500)),
+      tracker,
+      500,
+    ),
+  ]);
+
+  let verifiedPartners: number | null = null;
+  let expiredVerifiedPartners: number | null = null;
+  if (verifiedPartnersResult !== null) {
+    let active = 0;
+    let expired = 0;
+    verifiedPartnersResult.docs.forEach((d) => {
+      const expiresAt = d.data().verificationExpiresAt;
+      if (typeof expiresAt === 'string' && expiresAt > nowIso) {
+        active += 1;
+      } else {
+        expired += 1;
+      }
+    });
+    verifiedPartners = active;
+    expiredVerifiedPartners = expired;
+  } else if (rawVerifiedPartnerCount === 0) {
+    verifiedPartners = 0;
+    expiredVerifiedPartners = 0;
+  } else {
+    tracker.unavailableFields.push('verifiedPartners', 'expiredVerifiedPartners');
+  }
+
+  const unavailableFields = Array.from(new Set(tracker.unavailableFields));
+  const errorMessage =
+    unavailableFields.length === 0
+      ? null
+      : tracker.permissionDenied
+        ? 'One or more aggregate metric queries were denied by Firestore permissions. Confirm your administrator role and retry.'
+        : 'Some aggregate metric queries failed or timed out. Unavailable values are not assumed to be zero.';
+
+  return {
+    totalUsers,
+    totalOrganisations,
+    verifiedOrganisations,
+    totalPartners,
+    verifiedPartners,
+    expiredVerifiedPartners,
+    totalResources,
+    unrecoverableResources,
+    totalAssessments,
+    distinctAssessedResources: distinctAssessedResult.count,
+    assessmentsSampleCapped: distinctAssessedResult.capped,
+    totalPassports,
+    independentlyVerifiedPassports,
+    disputedPassports,
+    totalImpactRecords,
+    approvedImpactRecords,
+    distinctApprovedOutcomes: distinctApprovedResult.count,
+    approvedOutcomesSampleCapped: distinctApprovedResult.capped,
+    attestedImpactRecords,
+    independentlyVerifiedImpactRecords,
+    pendingImpactRecords,
+    rejectedImpactRecords,
+    openDisputes,
+    completedInterviews,
+    unavailableFields,
+    permissionDenied: tracker.permissionDenied,
+    errorMessage,
+    computedAt: nowIso,
+  };
 }

@@ -54,21 +54,44 @@ export function PublicPassportPage() {
 
             <Card>
               <h2 className="text-base font-semibold text-slate-900">Sanitized Lifecycle History</h2>
-              <ol className="mt-4 space-y-4 border-l-2 border-emerald-200 pl-4">
-                {passport.timeline.map((ev) => (
-                  <li key={ev.id} className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-slate-900">{ev.eventType}</span>
-                      <VerificationBadge level={ev.verificationLevel} />
-                      <span className="text-xs text-slate-500">{ev.timestamp}</span>
-                    </div>
-                    <p className="text-xs text-slate-600">Location: {ev.location}</p>
-                    <p className="truncate font-mono text-[11px] text-slate-400">
-                      Digest: {ev.eventHash}
-                    </p>
-                  </li>
-                ))}
-              </ol>
+              {passport.timelineNotice ? (
+                <div className="mt-4">
+                  <AlertBanner
+                    tone={passport.timelineStatus === 'PARTIAL_FAILURE' ? 'error' : 'warning'}
+                    title={
+                      passport.timelineStatus === 'LEGACY_UNINDEXED'
+                        ? 'Timeline awaiting migration index'
+                        : 'Incomplete timeline'
+                    }
+                    message={passport.timelineNotice}
+                  />
+                </div>
+              ) : null}
+              {passport.timeline.length === 0 ? (
+                <p className="mt-4 text-sm text-slate-600">
+                  {passport.timelineNotice
+                    ? 'No verified timeline events could be displayed right now.'
+                    : 'No public custody events are currently indexed for this passport.'}
+                </p>
+              ) : (
+                <ol className="mt-4 space-y-4 border-l-2 border-emerald-200 pl-4">
+                  {passport.timeline.map((ev) => (
+                    <li key={ev.id} className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-slate-900">
+                          {ev.eventType}
+                        </span>
+                        <VerificationBadge level={ev.verificationLevel} />
+                        <span className="text-xs text-slate-500">{ev.timestamp}</span>
+                      </div>
+                      <p className="text-xs text-slate-600">Location: {ev.location}</p>
+                      <p className="truncate font-mono text-[11px] text-slate-400">
+                        Digest: {ev.eventHash}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+              )}
             </Card>
           </div>
         )}

@@ -14,6 +14,7 @@ import {
   Textarea,
 } from '@/components/ui/primitives';
 import { EEE_CATEGORIES, getCategoryLabel } from '@/config/categories';
+import { formatEnumLabel } from '@/domain/displayLabels';
 import { COUNTRY_CONFIGURATIONS } from '@/config/countries';
 import { formatMinorCurrency, majorToMinorUnits } from '@/domain/currency';
 import type { ListingType, MarketplaceListing } from '@/domain/types';
@@ -212,14 +213,14 @@ export function MarketplacePage() {
               <Card key={item.id} className="flex flex-col justify-between gap-4">
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Badge tone="sky">{item.listingType}</Badge>
+                    <Badge tone="sky">{formatEnumLabel(item.listingType)}</Badge>
                     <span className="text-sm font-semibold text-emerald-800">
                       {formatMinorCurrency(item.askingPriceMinor, item.currencyCode)}
                     </span>
                   </div>
                   <h3 className="mt-2 text-base font-semibold text-slate-900">{item.title}</h3>
                   <p className="mt-1 text-xs text-slate-500">
-                    {getCategoryLabel(item.categoryId)} · {item.condition} · {item.region},{' '}
+                    {getCategoryLabel(item.categoryId)} · {formatEnumLabel(item.condition)} · {item.region},{' '}
                     {item.countryCode}
                   </p>
                   <p className="mt-2 text-sm text-slate-600">{item.description}</p>

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { Menu, Recycle, X } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 import { useAuth } from '@/features/auth/AuthContext';
 import { cn } from '@/lib/utils';
 
@@ -23,15 +23,13 @@ export function PublicLayout({ children }: { children: ReactNode }) {
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6">
           <Link to="/" className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-800 text-white">
-              <Recycle className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div>
-              <span className="block text-sm font-semibold tracking-tight text-slate-900">
-                REBIRTH OS
-              </span>
-              <span className="block text-[11px] text-slate-500">Byzantine Nexus NG</span>
-            </div>
+            <img
+              src="/brand/rebirth-os-logo-compact.webp"
+              alt="REBIRTH OS"
+              width={872}
+              height={366}
+              className="block h-9 w-auto sm:h-10"
+            />
           </Link>
 
           <nav className="hidden items-center gap-1 lg:flex" aria-label="Primary navigation">
@@ -146,12 +144,15 @@ export function PublicLayout({ children }: { children: ReactNode }) {
       <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto grid max-w-7xl gap-8 px-4 py-12 sm:px-6 md:grid-cols-4">
           <div className="md:col-span-2">
-            <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-800 text-white">
-                <Recycle className="h-4 w-4" aria-hidden="true" />
-              </div>
-              <span className="text-sm font-semibold text-slate-900">REBIRTH OS</span>
-            </div>
+            <Link to="/" className="inline-flex items-center">
+              <img
+                src="/brand/rebirth-os-logo.webp"
+                alt="REBIRTH OS — Give Resources Another Life"
+                width={994}
+                height={420}
+                className="block h-14 w-auto"
+              />
+            </Link>
             <p className="mt-3 max-w-md text-sm text-slate-600">
               Give Resources Another Life. A circular-economy operating platform by Byzantine
               Nexus NG advancing SDG 12 through traceable electronics recovery.
