@@ -91,13 +91,13 @@ describe('RT-OPS-1, AUD-3B13-1 & AUD-3B13-4 Stage-aware deployment guardrails', 
     expect(identifyRulesArtifactStage(crlfA).stage).toBe('STAGE_A');
   });
 
-  it('pins the paused release and rejects both previously valid open-registration artifacts', () => {
+  it('pins the open-registration release and rejects previously closed-registration artifacts', () => {
     for (const stage of ['A', 'D'] as const) {
-      const old = registrationRules(stage, false);
+      const open = registrationRules(stage, false);
       const closed = registrationRules(stage, true);
-      expect(identifyRulesArtifactStage(old).stage).toBe('UNKNOWN');
-      expect(identifyRulesArtifactStage(closed).stage).toBe(stage === 'A' ? 'STAGE_A' : 'STAGE_D');
-      expect(identifyRulesArtifactStage(closed + ' ').stage).toBe('UNKNOWN');
+      expect(identifyRulesArtifactStage(closed).stage).toBe('UNKNOWN');
+      expect(identifyRulesArtifactStage(open).stage).toBe(stage === 'A' ? 'STAGE_A' : 'STAGE_D');
+      expect(identifyRulesArtifactStage(open + ' ').stage).toBe('UNKNOWN');
     }
   });
 

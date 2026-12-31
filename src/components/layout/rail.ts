@@ -1,10 +1,10 @@
-// No document-wide style changes. Only the explicit pin survives navigation.
-export function connectRail(root: HTMLElement, area: 'app' | 'admin') {
+// Hover-expandable collapsible rail with keyboard focus support and mobile drawer.
+export function connectRail(root: HTMLElement) {
   const side = root.querySelector<HTMLElement>('.rb-side')!;
   const open = root.querySelector<HTMLButtonElement>('.rb-menu')!;
-  const pin = side.querySelector<HTMLButtonElement>('.rb-pin')!;
   const close = side.querySelector<HTMLButtonElement>('.rb-close')!;
   const stage = root.querySelector<HTMLElement>('.rb-stage')!;
+  const main = root.querySelector<HTMLElement>('#rb-main');
   const scrim = root.querySelector<HTMLButtonElement>('.rb-scrim')!;
   const desktop =
     typeof window.matchMedia === 'function'
@@ -14,19 +14,12 @@ export function connectRail(root: HTMLElement, area: 'app' | 'admin') {
           addEventListener: () => {},
           removeEventListener: () => {},
         } as unknown as MediaQueryList);
-  const key = 'rebirth.nav.' + area + '.pinned.v1';
   const events = new AbortController();
   const options = { signal: events.signal };
-  let pinned = false;
   let peek = false;
   let focus = false;
   let drawer = false;
   let suppress = false;
-  try {
-    pinned = localStorage.getItem(key) === '1';
-  } catch {
-    /* Session-only */
-  }
 
   function setInert(el: HTMLElement, value: boolean) {
     try {
@@ -41,8 +34,7 @@ export function connectRail(root: HTMLElement, area: 'app' | 'admin') {
   function render() {
     const mobile = !desktop.matches;
     const modal = mobile && drawer;
-    root.dataset.pinned = String(!mobile && pinned);
-    root.dataset.wide = String(mobile ? drawer : pinned || (!suppress && (focus || peek)));
+    root.dataset.wide = String(mobile ? drawer : !suppress && (focus || peek));
     setInert(side, mobile && !drawer);
     setInert(stage, modal);
     if (modal) {
@@ -53,9 +45,6 @@ export function connectRail(root: HTMLElement, area: 'app' | 'admin') {
       side.removeAttribute('aria-modal');
     }
     open.setAttribute('aria-expanded', String(modal));
-    pin.setAttribute('aria-pressed', String(pinned));
-    pin.setAttribute('aria-label', pinned ? 'Unpin navigation' : 'Pin navigation');
-    pin.title = pin.getAttribute('aria-label')!;
   }
 
   function dismiss() {
@@ -66,19 +55,6 @@ export function connectRail(root: HTMLElement, area: 'app' | 'admin') {
     if (restore) open.focus();
   }
 
-  pin.addEventListener(
-    'click',
-    () => {
-      pinned = !pinned;
-      dismiss();
-      try {
-        localStorage.setItem(key, pinned ? '1' : '0');
-      } catch {
-        /* Still works in memory */
-      }
-    },
-    options,
-  );
   side.addEventListener(
     'pointerenter',
     (e) => {
@@ -93,6 +69,7 @@ export function connectRail(root: HTMLElement, area: 'app' | 'admin') {
     'pointerleave',
     () => {
       peek = false;
+      suppress = false;
       render();
     },
     options,
@@ -146,9 +123,11 @@ export function connectRail(root: HTMLElement, area: 'app' | 'admin') {
   root.addEventListener(
     'keydown',
     (e) => {
-      if (e.key === 'Escape' && (drawer || (!pinned && (focus || peek)))) {
+      if (e.key === 'Escape' && (drawer || focus || peek)) {
         e.preventDefault();
-        if (!drawer) pin.focus();
+        if (!drawer && side.contains(document.activeElement)) {
+          main?.focus();
+        }
         dismiss();
       }
       if (e.key !== 'Tab' || !drawer) return;
@@ -173,7 +152,7 @@ export function connectRail(root: HTMLElement, area: 'app' | 'admin') {
     const within = side.contains(document.activeElement) || document.activeElement === open;
     drawer = peek = focus = suppress = false;
     render();
-    if (within) (desktop.matches ? pin : open).focus();
+    if (within) (desktop.matches ? main : open)?.focus();
   };
   if (typeof desktop.addEventListener === 'function') {
     desktop.addEventListener('change', onBreakpointChange, options);

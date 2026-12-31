@@ -1,10 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { REGISTRATION_PAUSED } from '@/config/registration';
 import { RegisterPage } from '@/features/auth/AuthPages';
 import { AuthGuard } from '@/features/auth/RouteGuards';
-import { registerAccount, recordPolicyAcceptance } from '@/services/authService';
-import { getFirebaseServices } from '@/infrastructure/firebase/client';
 
 const session = vi.hoisted(() => ({
   firebaseUser: null as null | { uid: string },
@@ -15,12 +14,14 @@ const session = vi.hoisted(() => ({
 }));
 vi.mock('@/features/auth/AuthContext', () => ({ useAuth: () => session }));
 vi.mock('@/infrastructure/firebase/client', () => ({
-  getFirebaseServices: vi.fn(() => { throw new Error('Unexpected Firebase access'); }),
+  getFirebaseServices: vi.fn(() => {
+    throw new Error('Unexpected Firebase access');
+  }),
 }));
 
 function directVisit() {
   return render(
-    <MemoryRouter initialEntries={['/auth/register?open=1']}>
+    <MemoryRouter initialEntries={['/auth/register']}>
       <Routes>
         <Route path="/auth/register" element={<RegisterPage />} />
         <Route path="/app" element={<AuthGuard>Workspace</AuthGuard>} />
@@ -29,26 +30,36 @@ function directVisit() {
   );
 }
 
-describe('Closed registration by default', () => {
+describe('Open self-registration enabled', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     session.firebaseUser = null;
     session.profile = null;
   });
 
-  it('shows an informational page without inputs and preserves existing-account access', () => {
-    const { container } = directVisit();
-    expect(screen.getByRole('heading', { name: 'Registration is paused' })).toBeVisible();
-    expect(container.querySelector('input, form')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/auth/login');
-    expect(screen.getByRole('link', { name: 'Reset your password' })).toHaveAttribute('href', '/auth/forgot-password');
+  it('enables REGISTRATION_PAUSED = false and renders the signup form with policy links', () => {
+    expect(REGISTRATION_PAUSED).toBe(false);
+    directVisit();
+    expect(screen.getByRole('heading', { name: /create.*account/i })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Terms of Service' })).toHaveAttribute('href', '/terms');
+    expect(screen.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', '/privacy');
   });
 
-  it('provides retry and sign-out without collecting terms or exposing protected content', async () => {
+  it('shows Retry, Sign out, and Complete Registration link for incomplete authenticated sessions', async () => {
     session.firebaseUser = { uid: 'pending' };
-    const { container } = directVisit();
+    render(
+      <MemoryRouter initialEntries={['/app']}>
+        <Routes>
+          <Route path="/auth/register" element={<div>Register Form</div>} />
+          <Route path="/app" element={<AuthGuard>Workspace</AuthGuard>} />
+        </Routes>
+      </MemoryRouter>,
+    );
     expect(await screen.findByText('Profile Unavailable')).toBeVisible();
-    expect(container.querySelector('input, form, a[href="/auth/register"]')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Complete Registration & Accept Terms' })).toHaveAttribute(
+      'href',
+      '/auth/register',
+    );
     expect(screen.queryByText('Workspace')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
@@ -59,18 +70,13 @@ describe('Closed registration by default', () => {
   it('keeps access to the workspace for existing users', async () => {
     session.firebaseUser = { uid: 'active' };
     session.profile = { uid: 'active' };
-    directVisit();
+    render(
+      <MemoryRouter initialEntries={['/app']}>
+        <Routes>
+          <Route path="/app" element={<AuthGuard>Workspace</AuthGuard>} />
+        </Routes>
+      </MemoryRouter>,
+    );
     expect(await screen.findByText('Workspace')).toBeVisible();
-  });
-
-  it('blocks signup, incomplete session setup and new policy acknowledgements before Firebase', async () => {
-    const info = {
-      email: 'synthetic@example.invalid', displayName: 'Demo', acceptedTerms: true as const,
-      countryCode: 'NG', locale: 'en-NG',
-    };
-    await expect(registerAccount({ ...info, password: 'Fixture123!' })).rejects.toThrow('paused');
-    await expect(registerAccount(info)).rejects.toThrow('paused');
-    await expect(recordPolicyAcceptance('active')).rejects.toThrow('paused');
-    expect(getFirebaseServices).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AppShellLayout } from '@/components/layout/AppShellLayout';
 import { AdminShellLayout } from '@/components/layout/AdminShellLayout';
@@ -91,7 +91,7 @@ describe('WorkspaceFrame, AppShellLayout, and AdminShellLayout', () => {
     mockUseAuth.mockReturnValue(makeAuth());
   });
 
-  it('starts collapsed, expands on hover, immediately collapses on unpin while hovered, and persists app/admin pin separately', () => {
+  it('starts collapsed without a pin button, shows the brand home link, expands on hover, collapses on leave, and dismisses on Escape', () => {
     const { container, unmount } = render(
       <MemoryRouter initialEntries={['/app']}>
         <AppShellLayout><div>Dashboard</div></AppShellLayout>
@@ -100,47 +100,40 @@ describe('WorkspaceFrame, AppShellLayout, and AdminShellLayout', () => {
 
     const shell = container.querySelector('.rb-shell') as HTMLElement;
     const side = container.querySelector('.rb-side') as HTMLElement;
-    const pin = screen.getByRole('button', { name: 'Pin navigation' });
 
-    expect(shell.dataset.pinned).toBe('false');
+    expect(screen.queryByRole('button', { name: /pin navigation/i })).not.toBeInTheDocument();
+    expect(within(side).getByRole('link', { name: 'REBIRTH OS Workspace Home' })).toHaveAttribute('href', '/app');
+    expect(shell.dataset.pinned).toBeUndefined();
     expect(shell.dataset.wide).toBe('false');
 
-    // Pin expands and persists under app key
-    fireEvent.click(pin);
-    expect(shell.dataset.pinned).toBe('true');
-    expect(shell.dataset.wide).toBe('true');
-    expect(localStorage.getItem('rebirth.nav.app.pinned.v1')).toBe('1');
-    expect(localStorage.getItem('rebirth.nav.admin.pinned.v1')).toBeNull();
-
-    // Unpin collapses immediately even if pointer stays inside side
-    fireEvent.pointerEnter(side);
-    fireEvent.click(screen.getByRole('button', { name: 'Unpin navigation' }));
-    expect(shell.dataset.pinned).toBe('false');
-    expect(shell.dataset.wide).toBe('false');
-    expect(localStorage.getItem('rebirth.nav.app.pinned.v1')).toBe('0');
-
-    // Fresh pointer entry reopens overlay
+    // Hover expands overlay
     fireEvent.pointerEnter(side);
     expect(shell.dataset.wide).toBe('true');
 
-    // Escape dismisses temporary expansion
+    // Leaving collapses automatically
+    fireEvent.pointerLeave(side);
+    expect(shell.dataset.wide).toBe('false');
+
+    // Fresh pointer entry reopens and Escape dismisses temporary expansion
+    fireEvent.pointerEnter(side);
+    expect(shell.dataset.wide).toBe('true');
     fireEvent.keyDown(shell, { key: 'Escape' });
     expect(shell.dataset.wide).toBe('false');
     unmount();
 
-    // Admin keeps independent pin state and includes Interview Register
-    localStorage.setItem('rebirth.nav.app.pinned.v1', '1');
+    // Admin shell also has no pin button, shows Admin brand link, and includes Interview Register
     const admin = render(
       <MemoryRouter initialEntries={['/admin/interviews']}>
         <AdminShellLayout><div>Interviews</div></AdminShellLayout>
       </MemoryRouter>,
     );
-    const adminShell = admin.container.querySelector('.rb-shell') as HTMLElement;
-    expect(adminShell.dataset.pinned).toBe('false');
+    const adminSide = admin.container.querySelector('.rb-side') as HTMLElement;
+    expect(screen.queryByRole('button', { name: /pin navigation/i })).not.toBeInTheDocument();
+    expect(within(adminSide).getByRole('link', { name: 'REBIRTH OS Admin Home' })).toHaveAttribute('href', '/admin');
     expect(screen.getByRole('link', { name: 'Interview Register' })).toHaveAttribute('aria-current', 'page');
   });
 
-  it('keeps working when localStorage throws', () => {
+  it('keeps working smoothly when localStorage throws', () => {
     const getSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('denied');
     });
@@ -154,8 +147,11 @@ describe('WorkspaceFrame, AppShellLayout, and AdminShellLayout', () => {
         </MemoryRouter>,
       );
       const shell = container.querySelector('.rb-shell') as HTMLElement;
-      fireEvent.click(screen.getByRole('button', { name: 'Pin navigation' }));
-      expect(shell.dataset.pinned).toBe('true');
+      const side = container.querySelector('.rb-side') as HTMLElement;
+      fireEvent.pointerEnter(side);
+      expect(shell.dataset.wide).toBe('true');
+      fireEvent.pointerLeave(side);
+      expect(shell.dataset.wide).toBe('false');
     } finally {
       getSpy.mockRestore();
       setSpy.mockRestore();

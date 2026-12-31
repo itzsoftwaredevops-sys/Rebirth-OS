@@ -1,2 +1,2 @@
-// Reopening requires reviewed notices, Auth settings and Rules.
-export const REGISTRATION_PAUSED = true;
+// Open self-registration enabled; platform admins review Organisations and Recovery Partners.
+export const REGISTRATION_PAUSED = false;

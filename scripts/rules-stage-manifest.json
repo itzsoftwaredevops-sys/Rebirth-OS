@@ -2,17 +2,17 @@
   "schemaVersion": "rules-stage-manifest-v1",
   "lineEndingNormalization": "LF",
   "trustedReleaseReference": "2feb021b41c02c3e832112eb8378da95ab65c7e8",
-  "notes": "Closed-registration candidate. Exact LF-normalized SHA-256 digests for Stage A Expand and Stage D Strict Firestore Rules. Validation NEVER refreshes these hashes automatically.",
+  "notes": "Open self-registration candidate (platform admins review Organisations and Recovery Partners). Exact LF-normalized SHA-256 digests for Stage A Expand and Stage D Strict Firestore Rules. Validation NEVER refreshes these hashes automatically.",
   "artifacts": {
     "STAGE_A": {
       "path": "docs/pilot/v1.0/phase-3/rollout/firestore.rules.stageA-expand",
-      "sha256": "5c8cf6f26f31629888bbba151dd1ac7b7820997797c8598de0cb4016f758b60b",
-      "byteLength": 61574
+      "sha256": "5fbd59716afaac8e58949a367742f3e02bff722b78be0fc22aca4f2590a559fb",
+      "byteLength": 61604
     },
     "STAGE_D": {
       "path": "firebase/firestore.rules",
-      "sha256": "3c7af786ef9904a65dfce2534f0fe7f2da20dae429a5685263497427a9d67137",
-      "byteLength": 59904
+      "sha256": "081afbfd7f85b9d210290f14b1bdf992c38c099fcc6c8ebb34ed2b9275effb26",
+      "byteLength": 59934
     }
   }
 }

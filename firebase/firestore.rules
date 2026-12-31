@@ -78,9 +78,9 @@ service cloud.firestore {
       return val is string && val.trim().size() >= minLen;
     }
 
-    // Closed-registration review variant. No client or role can override it.
+    // Open self-registration enabled; platform admins review Organisations and Recovery Partners.
     function registrationIsOpen() {
-      return false;
+      return true;
     }
 
     function policyFieldsUnchanged() {
@@ -163,7 +163,7 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if isSignedIn() && (request.auth.uid == uid || isPlatformAdmin());
 
-      // Profile creation is paused for all clients, including legacy clients.
+      // Open self-registration enabled (strict role/status/schema validation enforced).
       allow create: if registrationIsOpen() && isSignedIn()
         && request.auth.uid == uid
         && request.resource.data.uid == uid

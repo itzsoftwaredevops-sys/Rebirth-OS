@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigationType } from 'react-router-dom';
-import { Menu, Pin, PinOff, X, type LucideIcon } from 'lucide-react';
+import { Menu, X, type LucideIcon } from 'lucide-react';
 import { connectRail } from './rail';
 import './workspace.css';
 
@@ -24,7 +24,7 @@ export function WorkspaceFrame({ area, links, header, footer, children }: Props)
   const { pathname } = useLocation();
   const navigationType = useNavigationType();
 
-  useEffect(() => connectRail(root.current!, area), [area]);
+  useEffect(() => connectRail(root.current!), []);
 
   const key = pathname;
   useEffect(() => {
@@ -74,11 +74,11 @@ export function WorkspaceFrame({ area, links, header, footer, children }: Props)
       <button aria-label="Dismiss menu" type="button" className="rb-scrim" tabIndex={-1} />
       <aside className="rb-side" id="rb-navigation" aria-label={name}>
         <div className="rb-top">
-          <button type="button" className="rb-pin" aria-label="Pin navigation">
-            <Pin aria-hidden="true" />
-            <PinOff aria-hidden="true" />
-          </button>
-          <span className="rb-label rb-brand">
+          <Link
+            to={homePath}
+            className="rb-brand"
+            aria-label={area === 'admin' ? 'REBIRTH OS Admin Home' : 'REBIRTH OS Workspace Home'}
+          >
             <span className="rb-brand-mark">
               <img
                 src="/brand/rebirth-os-icon.webp"
@@ -88,8 +88,8 @@ export function WorkspaceFrame({ area, links, header, footer, children }: Props)
                 height={256}
               />
             </span>
-            <strong>REBIRTH OS{area === 'admin' ? ' Admin' : ''}</strong>
-          </span>
+            <strong className="rb-label">REBIRTH OS{area === 'admin' ? ' Admin' : ''}</strong>
+          </Link>
           <button type="button" className="rb-close" aria-label="Close navigation">
             <X />
           </button>
