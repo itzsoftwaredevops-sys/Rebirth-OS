@@ -5,6 +5,9 @@ import { passwordCheck } from '@/features/auth/passwordCheck';
 import { ForgotPasswordPage, LoginPage, RegisterPage } from '@/features/auth/AuthPages';
 import type { AuthContextValue } from '@/features/auth/AuthContext';
 
+// Preserve open-registration coverage. The release default is tested separately.
+vi.mock('@/config/registration', () => ({ REGISTRATION_PAUSED: false }));
+
 const mockRegisterAccount = vi.fn();
 const mockLoginAccount = vi.fn();
 const mockLogoutAccount = vi.fn().mockResolvedValue(undefined);

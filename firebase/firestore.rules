@@ -78,6 +78,18 @@ service cloud.firestore {
       return val is string && val.trim().size() >= minLen;
     }
 
+    // Closed-registration review variant. No client or role can override it.
+    function registrationIsOpen() {
+      return false;
+    }
+
+    function policyFieldsUnchanged() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+        'termsAcceptedAt', 'termsAcceptedVersion', 'privacyAcceptedVersion',
+        'latestPolicyAcceptanceId', 'latestPolicyAcceptedAt'
+      ]);
+    }
+
     function preservesOriginalTermsAcceptedAt() {
       return ('termsAcceptedAt' in resource.data)
         ? ('termsAcceptedAt' in request.resource.data && request.resource.data.termsAcceptedAt == resource.data.termsAcceptedAt)
@@ -151,8 +163,8 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if isSignedIn() && (request.auth.uid == uid || isPlatformAdmin());
 
-      // Self-registration requires mandatory server-timestamped policy acceptance + atomic policyAcceptances entry (B-1)
-      allow create: if isSignedIn()
+      // Profile creation is paused for all clients, including legacy clients.
+      allow create: if registrationIsOpen() && isSignedIn()
         && request.auth.uid == uid
         && request.resource.data.uid == uid
         && request.resource.data.platformRole == 'USER'
@@ -173,11 +185,13 @@ service cloud.firestore {
       // Only SUPER_ADMIN can change platformRole; original termsAcceptedAt cannot be deleted or forged (B-3)
       allow update: if isSuperAdmin()
           && preservesOriginalTermsAcceptedAt()
+          && (registrationIsOpen() || policyFieldsUnchanged())
         || (
           isPlatformAdmin()
           && request.resource.data.uid == resource.data.uid
           && request.resource.data.platformRole == resource.data.platformRole
           && preservesOriginalTermsAcceptedAt()
+          && (registrationIsOpen() || policyFieldsUnchanged())
         )
         || (
           isActiveUser()
@@ -185,6 +199,7 @@ service cloud.firestore {
           && request.resource.data.uid == resource.data.uid
           && request.resource.data.platformRole == resource.data.platformRole
           && preservesOriginalTermsAcceptedAt()
+          && (registrationIsOpen() || policyFieldsUnchanged())
           && (
             request.resource.data.status == resource.data.status
             || request.resource.data.status == 'DELETION_REQUESTED'
@@ -219,7 +234,7 @@ service cloud.firestore {
       // Immutable auditable proof of policy acceptance requiring ACTIVE user profile & strict schema (B-2, ADV-2, ADV-3)
       match /policyAcceptances/{acceptanceId} {
         allow read: if isSignedIn() && (request.auth.uid == uid || isPlatformAdmin());
-        allow create: if isSignedIn()
+        allow create: if registrationIsOpen() && isSignedIn()
           && request.auth.uid == uid
           && request.resource.data.keys().hasOnly(['uid', 'termsVersion', 'privacyVersion', 'acceptedAt', 'source'])
           && request.resource.data.uid == uid
@@ -1053,6 +1068,8 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'ACTIVE'
           )
         )
+        && (registrationIsOpen()
+          || !(request.resource.data.action in ['ACCOUNT_REGISTERED', 'POLICY_REACCEPTED']))
         && request.resource.data.actorUid == request.auth.uid
         && (
           request.resource.data.organisationId == null

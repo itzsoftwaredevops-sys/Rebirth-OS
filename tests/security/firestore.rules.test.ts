@@ -1,5 +1,4 @@
-import fs from 'node:fs';
-import path from 'node:path';
+import { registrationModes, registrationRules } from './registrationModes';
 import {
   assertFails,
   assertSucceeds,
@@ -27,13 +26,9 @@ import {
 } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-const PROJECT_ID = 'rebirth-os-rules-test';
-const RULES_PATH = path.resolve(process.cwd(), 'firebase/firestore.rules');
 const NOW = '2026-12-12T00:00:00.000Z';
 
-let testEnv: RulesTestEnvironment;
-
-async function seedSecurityFixtures() {
+async function seedSecurityFixtures(testEnv: RulesTestEnvironment) {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
 
@@ -363,12 +358,15 @@ async function seedSecurityFixtures() {
   });
 }
 
-describe('REBIRTH OS Firestore Security Rules (Emulator Suite)', () => {
+describe.each(registrationModes)('Firestore security | $label', ({ paused }) => {
+  let testEnv: RulesTestEnvironment;
+  const registrationOutcome = paused ? assertFails : assertSucceeds;
+
   beforeAll(async () => {
     testEnv = await initializeTestEnvironment({
-      projectId: PROJECT_ID,
+      projectId: paused ? 'demo-rebirth-rules-closed' : 'demo-rebirth-rules-open',
       firestore: {
-        rules: fs.readFileSync(RULES_PATH, 'utf8'),
+        rules: registrationRules('D', paused),
         host: '127.0.0.1',
         port: 8080,
       },
@@ -377,7 +375,7 @@ describe('REBIRTH OS Firestore Security Rules (Emulator Suite)', () => {
 
   beforeEach(async () => {
     await testEnv.clearFirestore();
-    await seedSecurityFixtures();
+    await seedSecurityFixtures(testEnv);
   });
 
   afterAll(async () => {
@@ -480,7 +478,8 @@ describe('REBIRTH OS Firestore Security Rules (Emulator Suite)', () => {
         acceptedAt: serverTimestamp(),
         source: 'REGISTRATION',
       });
-      await assertSucceeds(validSignupBatch.commit());
+      await registrationOutcome(validSignupBatch.commit());
+      expect((await getDoc(doc(newUser, 'users/new-user'))).exists()).toBe(!paused);
 
       const ordinary = testEnv.authenticatedContext('ordinary-user').firestore();
       await assertFails(
@@ -2743,7 +2742,7 @@ describe('REBIRTH OS Firestore Security Rules (Emulator Suite)', () => {
         }),
       );
 
-      // Atomic registration batch with serverTimestamp() + latestPolicyAcceptanceId succeeds
+      // Submit the same valid atomic registration to both versions.
       const regBatch = writeBatch(fresh);
       regBatch.set(doc(fresh, 'users/fresh-signup-user'), {
         uid: 'fresh-signup-user',
@@ -2777,7 +2776,32 @@ describe('REBIRTH OS Firestore Security Rules (Emulator Suite)', () => {
         metadata: { termsAcceptedVersion: '2026-12-12-draft-v1' },
         createdAt: NOW,
       });
-      await assertSucceeds(regBatch.commit());
+      await registrationOutcome(regBatch.commit());
+      const freshUser = doc(fresh, 'users/fresh-signup-user');
+      const originalProof = doc(freshUser, 'policyAcceptances', 'acc-reg-1');
+      expect((await getDoc(freshUser)).exists()).toBe(!paused);
+      expect((await getDoc(originalProof)).exists()).toBe(!paused);
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        expect((await getDoc(doc(db, 'auditLogs/audit-reg-1'))).exists()).toBe(!paused);
+        if (paused) {
+          // Seed an existing account only AFTER proving the rejected batch left no documents.
+          const ref = doc(db, 'users/fresh-signup-user');
+          const acceptedAt = Timestamp.fromMillis(Date.parse(NOW));
+          const version = '2026-12-12-draft-v1';
+          await setDoc(ref, {
+            uid: 'fresh-signup-user', platformRole: 'USER', status: 'ACTIVE',
+            termsAcceptedVersion: version, privacyAcceptedVersion: version, termsAcceptedAt: acceptedAt,
+            latestPolicyAcceptedAt: acceptedAt, latestPolicyAcceptanceId: 'acc-reg-1',
+          });
+          await setDoc(doc(ref, 'policyAcceptances', 'acc-reg-1'), {
+            uid: 'fresh-signup-user', termsVersion: version, privacyVersion: version,
+            source: 'REGISTRATION', acceptedAt,
+          });
+        }
+      });
+      await assertSucceeds(updateDoc(freshUser, { displayName: 'Existing fixture' }));
+      expect((await getDoc(originalProof)).exists()).toBe(true);
 
       // B-3: Deleting termsAcceptedAt via deleteField() or changing version without REACCEPTANCE batch fails
       await assertFails(
@@ -2791,7 +2815,7 @@ describe('REBIRTH OS Firestore Security Rules (Emulator Suite)', () => {
         }),
       );
 
-      // Valid atomic REACCEPTANCE updates latestPolicyAcceptanceId/latestPolicyAcceptedAt while keeping original termsAcceptedAt intact
+      // The paused release also freezes reacceptance for existing accounts.
       const reacceptBatch = writeBatch(fresh);
       reacceptBatch.update(doc(fresh, 'users/fresh-signup-user'), {
         termsAcceptedVersion: '2027-01-01-v2',
@@ -2807,7 +2831,29 @@ describe('REBIRTH OS Firestore Security Rules (Emulator Suite)', () => {
         acceptedAt: serverTimestamp(),
         source: 'REACCEPTANCE',
       });
-      await assertSucceeds(reacceptBatch.commit());
+      await registrationOutcome(reacceptBatch.commit());
+      const proof2 = doc(freshUser, 'policyAcceptances', 'acc-re-2');
+      expect((await getDoc(proof2)).exists()).toBe(!paused);
+      expect((await getDoc(freshUser)).data()?.latestPolicyAcceptanceId).toBe(
+        paused ? 'acc-reg-1' : 'acc-re-2',
+      );
+      if (paused) {
+        // The later replay assertion must target a pre-existing second proof in both modes.
+        await testEnv.withSecurityRulesDisabled(async (ctx) => {
+          const ref = doc(ctx.firestore(), 'users/fresh-signup-user');
+          const acceptedAt = Timestamp.fromMillis(Date.parse(NOW) + 1000);
+          const version = '2027-01-01-v2';
+          await setDoc(doc(ref, 'policyAcceptances', 'acc-re-2'), {
+            uid: 'fresh-signup-user', termsVersion: version, privacyVersion: version,
+            source: 'REACCEPTANCE', acceptedAt,
+          });
+          await updateDoc(ref, {
+            termsAcceptedVersion: version, privacyAcceptedVersion: version,
+            latestPolicyAcceptanceId: 'acc-re-2', latestPolicyAcceptedAt: acceptedAt,
+          });
+        });
+        expect((await getDoc(proof2)).exists()).toBe(true);
+      }
 
       // B-2: Profile-less Auth user and SUSPENDED user cannot write to policyAcceptances
       await assertFails(
@@ -2889,7 +2935,7 @@ describe('REBIRTH OS Firestore Security Rules (Emulator Suite)', () => {
       );
 
       // ADV-1, ADV-2, ADV-3: Legacy backdating, REACCEPTANCE replay, timestamp mismatch,
-      // and post-registration REGISTRATION doc spam ALL fail; legitimate legacy acceptance succeeds!
+      // and post-registration REGISTRATION doc spam fail under both policies.
       await testEnv.withSecurityRulesDisabled(async (ctx) => {
         await setDoc(doc(ctx.firestore(), 'users/legacy-no-terms'), {
           uid: 'legacy-no-terms',
@@ -2927,7 +2973,8 @@ describe('REBIRTH OS Firestore Security Rules (Emulator Suite)', () => {
         acceptedAt: serverTimestamp(),
         source: 'REACCEPTANCE',
       });
-      await assertSucceeds(legacyAcceptBatch.commit());
+      await registrationOutcome(legacyAcceptBatch.commit());
+      expect((await getDoc(doc(legacyNoTerms, 'users/legacy-no-terms/policyAcceptances/acc-leg-1'))).exists()).toBe(!paused);
 
       // ADV-2: Replaying existing acceptance doc ('acc-re-2' or 'acc-leg-1') to get new serverTimestamp fails
       await assertFails(

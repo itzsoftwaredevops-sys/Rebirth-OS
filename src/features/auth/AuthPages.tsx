@@ -1,5 +1,6 @@
+import { REGISTRATION_PAUSED } from '@/config/registration';
 import { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -130,9 +131,9 @@ export function LoginPage() {
         </Button>
 
         <p className="text-center text-sm text-slate-600">
-          New to REBIRTH OS?{' '}
+          {REGISTRATION_PAUSED ? 'New accounts are paused.' : 'New to REBIRTH OS?'}{' '}
           <Link to="/auth/register" className="font-medium text-emerald-800 hover:underline">
-            Create an account
+            {REGISTRATION_PAUSED ? 'Learn more' : 'Create an account'}
           </Link>
         </p>
       </form>
@@ -141,6 +142,38 @@ export function LoginPage() {
 }
 
 export function RegisterPage() {
+  return REGISTRATION_PAUSED ? <RegistrationNotice /> : <RegistrationForm />;
+}
+
+function RegistrationNotice() {
+  const { firebaseUser } = useAuth();
+  // AuthGuard handles suspended, missing and deletion-pending profiles on /app.
+  if (firebaseUser) return <Navigate to="/app" replace />;
+
+  return (
+    <AuthFrame
+      title="Registration is paused"
+      subtitle="New accounts are temporarily unavailable. You can still sign in with an existing account."
+    >
+      <div className="space-y-4 text-center text-sm">
+        <Link
+          to="/auth/login"
+          className="flex min-h-11 items-center justify-center rounded-lg bg-emerald-800 px-4 font-medium text-white hover:bg-emerald-700"
+        >
+          Sign in
+        </Link>
+        <Link to="/auth/forgot-password" className="block text-emerald-800 hover:underline">
+          Reset your password
+        </Link>
+        <Link to="/" className="block text-slate-600 hover:underline">
+          Back to home
+        </Link>
+      </div>
+    </AuthFrame>
+  );
+}
+
+function RegistrationForm() {
   const navigate = useNavigate();
   const { firebaseUser, profile, refreshSession } = useAuth();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
