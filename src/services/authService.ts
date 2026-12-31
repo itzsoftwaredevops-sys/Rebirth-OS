@@ -1,3 +1,4 @@
+import { REGISTRATION_PAUSED } from '@/config/registration';
 import {
   createUserWithEmailAndPassword,
   sendEmailVerification,
@@ -69,6 +70,7 @@ export class RegistrationPersistenceError extends Error {
 export async function registerAccount(
   input: RegisterAccountInput | CompleteIncompleteRegistrationInput,
 ): Promise<UserProfile> {
+  if (REGISTRATION_PAUSED) throw new Error('Registration is temporarily paused.');
   if (input.acceptedTerms !== true) {
     throw new Error('Explicit acceptance of the Terms of Service and Privacy Policy is required.');
   }
@@ -163,6 +165,7 @@ export async function recordPolicyAcceptance(
     privacyVersion: CURRENT_PRIVACY_VERSION,
   },
 ): Promise<{ acceptanceId: string; termsVersion: string; privacyVersion: string }> {
+  if (REGISTRATION_PAUSED) throw new Error('Registration is temporarily paused.');
   const termsVersion = versions.termsVersion.trim();
   const privacyVersion = versions.privacyVersion.trim();
   if (termsVersion.length < 3 || privacyVersion.length < 3) {

@@ -1,3 +1,4 @@
+import { REGISTRATION_PAUSED } from '@/config/registration';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -67,7 +68,7 @@ export function HomePage() {
                   to="/auth/register"
                   className="inline-flex h-11 items-center gap-2 rounded-lg bg-emerald-800 px-5 text-sm font-medium text-white hover:bg-emerald-700"
                 >
-                  Register a Resource
+                  {REGISTRATION_PAUSED ? 'Registration status' : 'Register a Resource'}
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
                 <Link
@@ -263,7 +264,7 @@ export function PublicMarketplacePage() {
                 to="/auth/register"
                 className="inline-flex h-10 items-center rounded-lg bg-emerald-800 px-4 text-sm font-medium text-white hover:bg-emerald-700"
               >
-                Sign up to list or enquire
+                {REGISTRATION_PAUSED ? 'Account access' : 'Sign up to list or enquire'}
               </Link>
             }
           />
@@ -348,7 +349,7 @@ export function PartnerWithUsPage() {
               to="/auth/register"
               className="inline-flex h-10 items-center rounded-lg bg-emerald-800 px-4 text-sm font-medium text-white hover:bg-emerald-700"
             >
-              Apply as a Partner
+              {REGISTRATION_PAUSED ? 'Registration status' : 'Apply as a Partner'}
             </Link>
             <Link
               to="/contact"
@@ -417,94 +418,34 @@ export function FaqPage() {
   );
 }
 
+// Carry forward the published notices pending review of the replacement text.
 export function PrivacyPolicyPage() {
   return (
     <PublicLayout>
       <PageHeader
-        eyebrow="Legal · DRAFT — NOT LEGALLY APPROVED"
-        title="Privacy Notice (Draft for Counsel Review)"
-        description="Policy Version: 2026-12-12-draft-v1 · DRAFT — NOT LEGALLY APPROVED — EXTERNAL COUNSEL REVIEW REQUIRED under NDPA 2023 & GAID 2025."
+        eyebrow="Legal"
+        title="Privacy Policy"
+        description="Aligned with the Nigeria Data Protection Act (NDPA) 2023 principles of data minimization, purpose limitation, and transparency."
       />
       <div className="mx-auto max-w-4xl space-y-6 px-4 py-12 text-sm leading-relaxed text-slate-600 sm:px-6">
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs font-semibold text-amber-950">
-          DRAFT — NOT LEGALLY APPROVED — EXTERNAL COUNSEL REVIEW REQUIRED. This draft notice is
-          prepared for qualified Nigerian legal counsel / DPCO review and contains placeholders
-          pending formal legal sign-off.
-        </div>
-
         <Card>
-          <h2 className="text-base font-semibold text-slate-900">1. Data Controller & Contact Placeholders</h2>
+          <h2 className="text-base font-semibold text-slate-900">1. Data We Collect</h2>
           <p className="mt-2">
-            Operator: Byzantine Nexus NG (trading as REBIRTH OS) · Registration No.:{' '}
-            <code>[CAC_REGISTRATION_NUMBER_PENDING]</code> · Registered Office:{' '}
-            <code>[PHYSICAL_OFFICE_ADDRESS_DUTSE_JIGAWA_PENDING]</code> · Data Protection Officer /
-            Privacy Contact: <code>[DPO_NAME_AND_EMAIL_PENDING]</code> · Effective Date:{' '}
-            <code>[EFFECTIVE_DATE_PENDING_COUNSEL_APPROVAL]</code> (Draft Version:{' '}
-            <code>2026-12-12-draft-v1</code>).
+            We collect account identity details (name, email, country, locale), organisation
+            membership records, and structured resource/custody metadata necessary to operate
+            REBIRTH OS.
           </p>
-
-          <h2 className="mt-5 text-base font-semibold text-slate-900">2. Categories of Personal Data Processed</h2>
+          <h2 className="mt-5 text-base font-semibold text-slate-900">2. Public Passport Redaction</h2>
           <p className="mt-2">
-            Account identity details (display name, email address, ISO country code, locale, account
-            status, role, and versioned Terms/Privacy acceptance timestamps), organisation workspace
-            membership data, support ticket contact details, and equipment ownership declarations.
-            REBIRTH OS does not request government NIN/BVN uploads, payment cards, or private
-            residential GPS coordinates.
+            Public Digital Rebirth Passport pages display only non-sensitive asset lifecycle and
+            verification status. Personal contact details, identity documents, and confidential
+            pricing are never exposed publicly.
           </p>
-
-          <h2 className="mt-5 text-base font-semibold text-slate-900">3. Purposes & Lawful Basis (Pending Counsel Confirmation)</h2>
+          <h2 className="mt-5 text-base font-semibold text-slate-900">3. Account Deletion</h2>
           <p className="mt-2">
-            Data is processed to operate circular EEE registration, deterministic recovery assessment,
-            Digital Rebirth Passport traceability, authorised partner matching, and support/dispute
-            handling. Proposed lawful bases under NDPA 2023 Part V — contractual necessity, explicit
-            consent, legitimate interests, and legal compliance — require written confirmation by
-            external Nigerian counsel (`[COUNSEL_LAWFUL_BASIS_SCHEDULE]`).
-          </p>
-
-          <h2 className="mt-5 text-base font-semibold text-slate-900">4. Service Providers, Cross-Border Transfers & App Check</h2>
-          <p className="mt-2">
-            REBIRTH OS uses Google Firebase (Firebase Authentication, Cloud Firestore, Firebase
-            Hosting, and Google Cloud Fraud Defense / reCAPTCHA Enterprise App Check). Account and
-            database records are stored on Google Cloud infrastructure outside Nigeria, constituting
-            a cross-border transfer governed by NDPA 2023 Part VIII (Sections 41–43) and GAID 2025
-            Schedule 5. Essential browser/reCAPTCHA Enterprise tokens are processed solely for abuse
-            prevention; no advertising cookies or third-party trackers are used.
-          </p>
-
-          <h2 className="mt-5 text-base font-semibold text-slate-900">5. Public Passports & Partner Responsibilities</h2>
-          <p className="mt-2">
-            Public Digital Rebirth Passport views (`/passport/:passportNumber`) expose strictly
-            redacted asset lifecycle metadata and City/State/Country granularity (`publicPassports`).
-            Verified recovery partners and participating organisations must use platform metadata
-            solely for agreed recovery coordination and are prohibited from re-identifying public
-            passport records.
-          </p>
-
-          <h2 className="mt-5 text-base font-semibold text-slate-900">6. Retention, Erasure & Data Subject Rights</h2>
-          <p className="mt-2">
-            Account and operational records follow documented pilot retention baselines (`[FINAL_RETENTION_SCHEDULE_PENDING]`).
-            Users may update profile details in `/app/settings`, request access or correction via{' '}
-            `/contact` (target 14–30 calendar days for DSAR access; 7 days for corrections), or
-            trigger account deletion in `/app/settings` (immediate rules lock plus 30-day manual
-            erasure SLA on Spark). Counsel sign-off governs anonymized retention of append-only
-            custody/audit digests.
-          </p>
-
-          <h2 className="mt-5 text-base font-semibold text-slate-900">7. Security, Breaches & Grievance Pathways</h2>
-          <p className="mt-2">
-            Tenant isolation and role enforcement run inside Firebase Security Rules. Confirmed or
-            suspected personal data breaches undergo immediate containment and evaluation for 72-hour
-            notification to the Nigeria Data Protection Commission (NDPC) under NDPA Section 40. Data
-            subjects may submit complaints via `/contact`, via Standard Notice to Address Grievances
-            (SNAG) to <code>[DPO_NAME_AND_EMAIL_PENDING]</code>, or directly to the NDPC.
-          </p>
-
-          <h2 className="mt-5 text-base font-semibold text-slate-900">8. Children &amp; Vulnerable Users (Pending Counsel Confirmation)</h2>
-          <p className="mt-2">
-            REBIRTH OS accounts and pilot asset-registration workflows are intended for adults and
-            authorised institutional personnel (minimum age <code>[MINIMUM_AGE_THRESHOLD_PENDING — 18]</code>).
-            If inadvertent minor data is identified, contact <code>[DPO_NAME_AND_EMAIL_PENDING]</code>{' '}
-            for immediate suspension and guardian/counsel-guided removal under NDPA Section 31.
+            Users may request account deletion at any time from Account Settings. Append-only
+            compliance and custody audit records are retained in anonymized form where required for
+            chain-of-custody integrity.
           </p>
         </Card>
       </div>
@@ -516,56 +457,27 @@ export function TermsOfServicePage() {
   return (
     <PublicLayout>
       <PageHeader
-        eyebrow="Legal · DRAFT — NOT LEGALLY APPROVED"
-        title="Terms of Service (Draft for Counsel Review)"
-        description="Policy Version: 2026-12-12-draft-v1 · DRAFT — NOT LEGALLY APPROVED — EXTERNAL COUNSEL REVIEW REQUIRED."
+        eyebrow="Legal"
+        title="Terms of Service"
+        description="Governing use of REBIRTH OS by individuals, organisations, recovery partners, and buyers."
       />
       <div className="mx-auto max-w-4xl space-y-6 px-4 py-12 text-sm leading-relaxed text-slate-600 sm:px-6">
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs font-semibold text-amber-950">
-          DRAFT — NOT LEGALLY APPROVED — EXTERNAL COUNSEL REVIEW REQUIRED. Do not treat this draft
-          as binding legal advice prior to external counsel review and formal pilot rollout.
-        </div>
-
         <Card>
-          <h2 className="text-base font-semibold text-slate-900">1. Platform Role & Non-Certification</h2>
+          <h2 className="text-base font-semibold text-slate-900">1. Coordination Role</h2>
           <p className="mt-2">
-            Byzantine Nexus NG operates REBIRTH OS (Version <code>2026-12-12-draft-v1</code>) as a
-            digital circular-economy coordination and traceability platform. REBIRTH OS is not a
-            government regulator, environmental licensing authority, waste transporter, or buyer of
-            last resort, and makes no guarantee of recovery value or buyer availability.
+            Byzantine Nexus NG operates REBIRTH OS as a digital coordination platform. REBIRTH OS
+            does not guarantee recovery value, buyer availability, or third-party service outcomes.
           </p>
-
-          <h2 className="mt-5 text-base font-semibold text-slate-900">2. User Account & Authority Representations</h2>
+          <h2 className="mt-5 text-base font-semibold text-slate-900">2. Hazardous Equipment</h2>
           <p className="mt-2">
-            Users must supply accurate registration details, safeguard credentials, and represent
-            that they hold lawful ownership or institutional authority before registering assets or
-            issuing Digital Rebirth Passports. Organisations remain responsible for institutional
-            data sanitisation (storage wiping) prior to equipment handover.
+            Users must accurately disclose hazardous damage (e.g., swollen batteries, broken CRTs).
+            Hazardous materials may only be transferred to appropriately authorised, licensed
+            recovery partners.
           </p>
-
-          <h2 className="mt-5 text-base font-semibold text-slate-900">3. Hazardous EEE & Prohibited Conduct</h2>
+          <h2 className="mt-5 text-base font-semibold text-slate-900">3. Honest Reporting</h2>
           <p className="mt-2">
-            Users must truthfully declare swollen batteries, damaged CRTs, leaking cells, or
-            hazardous faults. Listing <code>HAZARDOUS_DAMAGED</code> items on the public
-            marketplace, entering residential street addresses or personal contact PII into public
-            passport titles/locations, fabricating custody evidence, or circumventing safety reviews
-            are strictly prohibited.
-          </p>
-
-          <h2 className="mt-5 text-base font-semibold text-slate-900">4. Recovery Partner Obligations</h2>
-          <p className="mt-2">
-            Recovery partners must operate strictly within their verified activity scope, hold
-            unexpired federal NESREA and relevant state permits (e.g., JISEPA) where handling WEEE
-            or hazardous streams, capture honest calibrated weights, and execute written partner
-            agreements prior to active pilot intake.
-          </p>
-
-          <h2 className="mt-5 text-base font-semibold text-slate-900">5. Disputes, Suspension & Governing Law Placeholder</h2>
-          <p className="mt-2">
-            REBIRTH OS administrators may suspend accounts, listings, or partner verifications to
-            investigate safety incidents, fraudulent evidence, or unresolved disputes. Users may
-            close accounts or withdraw subject to documented handover obligations. Governing law and
-            dispute forum: Federal Republic of Nigeria (<code>[SPECIFIC_COURT_VENUE_PENDING]</code>).
+            Submitting false ownership declarations, fabricated recovery evidence, or unauthorized
+            custody attestations may result in immediate account suspension.
           </p>
         </Card>
       </div>

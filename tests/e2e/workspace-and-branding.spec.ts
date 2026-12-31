@@ -1,3 +1,4 @@
+import { REGISTRATION_PAUSED } from '../../src/config/registration';
 import { test, expect } from '@playwright/test';
 
 const BASE = process.env.E2E_BASE_URL || '';
@@ -38,7 +39,7 @@ test.describe('Local branding & auth regression checks', () => {
         page.getByRole('heading', { name: 'Give Resources Another Life.' }),
       ).toBeVisible();
       await expect(
-        page.getByRole('link', { name: 'Register a Resource' }),
+        page.getByRole('link', { name: REGISTRATION_PAUSED ? 'Registration status' : 'Register a Resource', exact: true }),
       ).toHaveAttribute('href', '/auth/register');
       await expect(
         page.getByRole('link', { name: 'How It Works' }).first(),
@@ -99,7 +100,7 @@ test.describe('Local branding & auth regression checks', () => {
     }
   });
 
-  test('login and register password reveal & confirmation UX at desktop and short mobile viewport', async ({
+  test('login and registration policy at desktop and short mobile viewport', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -110,6 +111,23 @@ test.describe('Local branding & auth regression checks', () => {
     await expect(loginPw).toHaveAttribute('type', 'text');
 
     await page.goto(`${BASE}/auth/register`, { waitUntil: 'domcontentloaded' });
+    if (REGISTRATION_PAUSED) {
+      for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 420 }]) {
+        await page.setViewportSize(viewport);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await expect(page.getByRole('heading', { name: 'Registration is paused' })).toBeVisible();
+        await expect(page.locator('form, input')).toHaveCount(0);
+        await expect(page.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/auth/login');
+        await expect(page.getByRole('link', { name: 'Reset your password' })).toHaveAttribute('href', '/auth/forgot-password');
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+      }
+      for (const [path, name] of [['/privacy', 'Privacy Policy'], ['/terms', 'Terms of Service']] as const) {
+        await page.goto(BASE + path, { waitUntil: 'domcontentloaded' });
+        await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+        await expect(page.locator('body')).not.toContainText(/draft|_PENDING|\[INSERT/i);
+      }
+      return;
+    }
     await expect(page.getByRole('link', { name: 'Terms of Service' })).toHaveAttribute('href', '/terms');
     await expect(page.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', '/privacy');
     await expect(page.getByText(/Draft v2026-12-12-draft-v1/).first()).toBeVisible();

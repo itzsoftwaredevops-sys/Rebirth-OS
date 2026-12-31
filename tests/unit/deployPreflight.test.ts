@@ -1,3 +1,4 @@
+import { registrationRules } from '../security/registrationModes';
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -88,6 +89,16 @@ describe('RT-OPS-1, AUD-3B13-1 & AUD-3B13-4 Stage-aware deployment guardrails', 
     // CRLF normalization produces identical manifest identity
     const crlfA = stageARules.replace(/\r?\n/g, '\r\n');
     expect(identifyRulesArtifactStage(crlfA).stage).toBe('STAGE_A');
+  });
+
+  it('pins the paused release and rejects both previously valid open-registration artifacts', () => {
+    for (const stage of ['A', 'D'] as const) {
+      const old = registrationRules(stage, false);
+      const closed = registrationRules(stage, true);
+      expect(identifyRulesArtifactStage(old).stage).toBe('UNKNOWN');
+      expect(identifyRulesArtifactStage(closed).stage).toBe(stage === 'A' ? 'STAGE_A' : 'STAGE_D');
+      expect(identifyRulesArtifactStage(closed + ' ').stage).toBe('UNKNOWN');
+    }
   });
 
   it('AUD-3B13-1 rejects truncated, mixed, permissive, catch-all appended, swapped, and legacy 2feb021 rules', () => {

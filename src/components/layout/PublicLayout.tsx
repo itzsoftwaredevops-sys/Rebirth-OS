@@ -1,3 +1,4 @@
+import { REGISTRATION_PAUSED } from '@/config/registration';
 import { useState, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
@@ -71,7 +72,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
                   to="/auth/register"
                   className="inline-flex h-9 items-center rounded-lg bg-emerald-800 px-4 text-sm font-medium text-white hover:bg-emerald-700"
                 >
-                  Get Started
+                  {REGISTRATION_PAUSED ? 'Access' : 'Get Started'}
                 </Link>
               </>
             )}
@@ -129,7 +130,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
                       onClick={() => setMenuOpen(false)}
                       className="inline-flex h-10 items-center justify-center rounded-lg bg-emerald-800 text-sm font-medium text-white"
                     >
-                      Get Started
+                      {REGISTRATION_PAUSED ? 'Access' : 'Get Started'}
                     </Link>
                   </>
                 )}

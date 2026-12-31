@@ -1,6 +1,5 @@
 import { execSync } from 'node:child_process';
-import fs from 'node:fs';
-import path from 'node:path';
+import { registrationModes, registrationRules } from './registrationModes';
 import {
   assertFails,
   assertSucceeds,
@@ -10,6 +9,7 @@ import {
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   serverTimestamp,
   setDoc,
@@ -28,21 +28,18 @@ import {
 } from '@/services/passportLockInventoryScanner';
 import type { DigitalRebirthPassport } from '@/domain/types';
 
-const STAGE_A_RULES_PATH = path.resolve(
-  process.cwd(),
-  'docs/pilot/v1.0/phase-3/rollout/firestore.rules.stageA-expand',
-);
-const STAGE_D_RULES_PATH = path.resolve(process.cwd(), 'firebase/firestore.rules');
 const NOW = '2026-12-12T00:00:00.000Z';
 
-describe('H-1 Expand-Contract Deployment Compatibility & Disposable Lock Backfill Simulation', () => {
+describe.each(registrationModes)('H-1 compatibility and rollback | $label', ({ paused }) => {
+  const registrationOutcome = paused ? assertFails : assertSucceeds;
+  const projectId = paused ? 'demo-rebirth-compat-closed' : 'demo-rebirth-compat-open';
   let compatEnv: RulesTestEnvironment;
 
   beforeAll(async () => {
     compatEnv = await initializeTestEnvironment({
-      projectId: 'rebirth-os-compat-test',
+      projectId,
       firestore: {
-        rules: fs.readFileSync(STAGE_A_RULES_PATH, 'utf8'),
+        rules: registrationRules('A', paused),
         host: '127.0.0.1',
         port: 8080,
       },
@@ -74,15 +71,17 @@ describe('H-1 Expand-Contract Deployment Compatibility & Disposable Lock Backfil
       });
     });
 
-    // 1. Simulated old 2feb021 client: signup without acceptance fields succeeds in Stage A
+    // 1. Legacy signup is supported only by the open Stage A control.
     const oldSignup = compatEnv.authenticatedContext('old-2feb021-user').firestore();
-    await assertSucceeds(
+    await registrationOutcome(
       setDoc(doc(oldSignup, 'users/old-2feb021-user'), {
         uid: 'old-2feb021-user',
         platformRole: 'USER',
         status: 'ACTIVE',
       }),
     );
+
+    expect((await getDoc(doc(oldSignup, 'users/old-2feb021-user'))).exists()).toBe(!paused);
 
     // 2. Simulated old 2feb021 client: full 5-doc passport issuance batch WITHOUT lock succeeds in Stage A
     const legacyCtx = compatEnv.authenticatedContext('legacy-u1').firestore();
@@ -185,7 +184,7 @@ describe('H-1 Expand-Contract Deployment Compatibility & Disposable Lock Backfil
       }),
     );
 
-    // 4. Simulated new Phase 3B.6 client: atomic signup batch succeeds in Stage A
+    // 4. Modern signup obeys the same registration policy as legacy signup.
     const newSignup = compatEnv.authenticatedContext('new-3b6-user').firestore();
     const signupBatch = writeBatch(newSignup);
     signupBatch.set(doc(newSignup, 'users/new-3b6-user'), {
@@ -204,7 +203,9 @@ describe('H-1 Expand-Contract Deployment Compatibility & Disposable Lock Backfil
       acceptedAt: serverTimestamp(),
       source: 'REGISTRATION',
     });
-    await assertSucceeds(signupBatch.commit());
+    await registrationOutcome(signupBatch.commit());
+    expect((await getDoc(doc(newSignup, 'users/new-3b6-user'))).exists()).toBe(!paused);
+    expect((await getDoc(doc(newSignup, 'users/new-3b6-user/policyAcceptances/acc-1'))).exists()).toBe(!paused);
   });
 
   it('simulates idempotent disposable lock backfill, quarantines legacy duplicates, then validates Stage D Contract Rules', async () => {
@@ -326,9 +327,9 @@ describe('H-1 Expand-Contract Deployment Compatibility & Disposable Lock Backfil
     // 2. Old 2feb021 un-accepted signup and un-locked passport issuance fail!
     // 3. Rollback from Stage D -> Stage A restores legacy 2feb021 issuance cleanly!
     const contractEnv = await initializeTestEnvironment({
-      projectId: 'rebirth-os-compat-test',
+      projectId,
       firestore: {
-        rules: fs.readFileSync(STAGE_D_RULES_PATH, 'utf8'),
+        rules: registrationRules('D', paused),
         host: '127.0.0.1',
         port: 8080,
       },
@@ -368,14 +369,19 @@ describe('H-1 Expand-Contract Deployment Compatibility & Disposable Lock Backfil
 
       // Rollback Rules back to Stage A Expand -> legacy client write immediately works again
       const rollbackEnv = await initializeTestEnvironment({
-        projectId: 'rebirth-os-compat-test',
+        projectId,
         firestore: {
-          rules: fs.readFileSync(STAGE_A_RULES_PATH, 'utf8'),
+          rules: registrationRules('A', paused),
           host: '127.0.0.1',
           port: 8080,
         },
       });
       try {
+        const retry = rollbackEnv.authenticatedContext('rollback-signup').firestore();
+        await registrationOutcome(setDoc(doc(retry, 'users/rollback-signup'), {
+          uid: 'rollback-signup', platformRole: 'USER', status: 'ACTIVE',
+        }));
+        expect((await getDoc(doc(retry, 'users/rollback-signup'))).exists()).toBe(!paused);
         await assertSucceeds(
           setDoc(doc(rollbackEnv.authenticatedContext('u-mig').firestore(), 'passports/pass-rb-ok'), {
             resourceId: 'res-rb',
@@ -400,7 +406,7 @@ describe('H-1 Expand-Contract Deployment Compatibility & Disposable Lock Backfil
       encoding: 'utf8',
     });
     const oldRulesEnv = await initializeTestEnvironment({
-      projectId: 'rebirth-os-compat-old-rules',
+      projectId: projectId + '-old',
       firestore: {
         rules: oldProductionRules,
         host: '127.0.0.1',
@@ -763,9 +769,9 @@ describe('H-1 Expand-Contract Deployment Compatibility & Disposable Lock Backfil
 
     // Rows 3 & 4: Evaluate Stage D Strict Rules (`firebase/firestore.rules`)
     const stageDEnv = await initializeTestEnvironment({
-      projectId: 'rebirth-os-compat-staged-test',
+      projectId: projectId + '-d',
       firestore: {
-        rules: fs.readFileSync(STAGE_D_RULES_PATH, 'utf8'),
+        rules: registrationRules('D', paused),
         host: '127.0.0.1',
         port: 8080,
       },

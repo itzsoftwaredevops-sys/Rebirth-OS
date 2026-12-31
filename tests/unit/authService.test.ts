@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } from '@/config/policies';
 
+// Preserve open-registration coverage. The release default is tested separately.
+vi.mock('@/config/registration', () => ({ REGISTRATION_PAUSED: false }));
+
 const mockBatchOps = {
   set: vi.fn(),
   update: vi.fn(),

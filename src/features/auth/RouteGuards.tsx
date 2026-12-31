@@ -1,3 +1,4 @@
+import { REGISTRATION_PAUSED } from '@/config/registration';
 import type { ReactNode } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { ShieldAlert } from 'lucide-react';
@@ -107,18 +108,22 @@ export function AuthGuard({ children }: { children: ReactNode }) {
         tone="amber"
         title="Profile Unavailable"
         message={
-          sessionError ??
-          'Your authentication session exists, but your Firestore profile and policy acceptance record were not completed.'
+          REGISTRATION_PAUSED
+            ? 'We could not load your profile. Retry to check for an existing profile, or sign out. New profile setup is paused.'
+            : sessionError ??
+              'Your authentication session exists, but your Firestore profile and policy acceptance record were not completed.'
         }
         actions={
           <>
             <Button onClick={() => void refreshSession()}>Retry</Button>
-            <Link
-              to="/auth/register"
-              className="inline-flex h-10 items-center justify-center rounded-lg bg-emerald-800 px-4 text-sm font-medium text-white hover:bg-emerald-700"
-            >
-              Complete Registration &amp; Accept Terms
-            </Link>
+            {!REGISTRATION_PAUSED && (
+              <Link
+                to="/auth/register"
+                className="inline-flex h-10 items-center justify-center rounded-lg bg-emerald-800 px-4 text-sm font-medium text-white hover:bg-emerald-700"
+              >
+                Complete Registration &amp; Accept Terms
+              </Link>
+            )}
             <Button variant="outline" onClick={() => void signOut()}>
               Sign out
             </Button>
