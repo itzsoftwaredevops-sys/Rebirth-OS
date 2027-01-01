@@ -11,6 +11,8 @@ Built by **Byzantine Nexus NG** — a circular-economy operating platform design
 
 ---
 
+[Project overview · REBIRTH OS and resource reuse](https://abdulganiyyu-dev.web.app/projects/rebirth-os)
+
 ## Core Capabilities
 
 1. **Digital Rebirth Passport (DRP):** Globally unique lifecycle IDs (`REB-COUNTRY-YEAR-UNIQUEID`), QR code generation, PII-redacted public passport resolution (`/passport/:passportNumber`), and tamper-evident SHA-256 event chaining.
