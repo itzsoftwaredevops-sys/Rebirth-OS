@@ -1,3 +1,4 @@
+import { CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } from '@/config/policies';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -132,7 +133,9 @@ describe('AuthPages password reveal and confirmation regressions', () => {
     const privacyLink = screen.getByRole('link', { name: 'Privacy Policy' });
     expect(termsLink).toHaveAttribute('href', '/terms');
     expect(privacyLink).toHaveAttribute('href', '/privacy');
-    expect(screen.getAllByText(/Draft v2026-12-12-draft-v1/).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(`(${CURRENT_TERMS_VERSION})`, { exact: false })).toBeVisible();
+    expect(screen.getByText(`(${CURRENT_PRIVACY_VERSION})`, { exact: false })).toBeVisible();
+    expect(screen.getByText(/pending external legal review/i)).toBeVisible();
 
     // Fill basic fields with blank confirmation and submit -> blocked
     fireEvent.change(name, { target: { value: 'Test User' } });
@@ -228,6 +231,8 @@ describe('AuthPages password reveal and confirmation regressions', () => {
     expect(screen.queryByLabelText(/Confirm password/i)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Terms of Service' })).toHaveAttribute('href', '/terms');
     expect(screen.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', '/privacy');
+    expect(screen.getByText(`(${CURRENT_TERMS_VERSION})`, { exact: false })).toBeVisible();
+    expect(screen.getByText(`(${CURRENT_PRIVACY_VERSION})`, { exact: false })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /Sign out/i }));
     await waitFor(() => expect(mockLogoutAccount).toHaveBeenCalledTimes(1));
   });

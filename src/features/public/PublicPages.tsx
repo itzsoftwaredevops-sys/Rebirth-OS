@@ -1,3 +1,4 @@
+import { CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } from '@/config/policies';
 import { REGISTRATION_PAUSED } from '@/config/registration';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -418,14 +419,14 @@ export function FaqPage() {
   );
 }
 
-// Carry forward the published notices pending review of the replacement text.
+// These review drafts share their identifiers with the registration form.
 export function PrivacyPolicyPage() {
   return (
     <PublicLayout>
       <PageHeader
         eyebrow="Legal"
         title="Privacy Policy"
-        description="Aligned with the Nigeria Data Protection Act (NDPA) 2023 principles of data minimization, purpose limitation, and transparency."
+        description={`Draft for review · ${CURRENT_PRIVACY_VERSION} · External legal review pending.`}
       />
       <div className="mx-auto max-w-4xl space-y-6 px-4 py-12 text-sm leading-relaxed text-slate-600 sm:px-6">
         <Card>
@@ -433,19 +434,21 @@ export function PrivacyPolicyPage() {
           <p className="mt-2">
             We collect account identity details (name, email, country, locale), organisation
             membership records, and structured resource/custody metadata necessary to operate
-            REBIRTH OS.
+            REBIRTH OS. We use Firebase Authentication for sign-in and Cloud Firestore to
+            store profiles, policy acceptance records and activity logs.
           </p>
-          <h2 className="mt-5 text-base font-semibold text-slate-900">2. Public Passport Redaction</h2>
+          <h2 className="mt-5 text-base font-semibold text-slate-900">2. Public Passports</h2>
           <p className="mt-2">
-            Public Digital Rebirth Passport pages display only non-sensitive asset lifecycle and
-            verification status. Personal contact details, identity documents, and confidential
-            pricing are never exposed publicly.
+            Anyone with a public passport link can see selected asset details and custody
+            events. Automated checks can miss personal details in free text. Keep names,
+            contact details and precise addresses out of public fields.
           </p>
           <h2 className="mt-5 text-base font-semibold text-slate-900">3. Account Deletion</h2>
           <p className="mt-2">
-            Users may request account deletion at any time from Account Settings. Append-only
-            compliance and custody audit records are retained in anonymized form where required for
-            chain-of-custody integrity.
+            You can request deletion in Account Settings. A request restricts workspace access
+            while it awaits manual review. It does not immediately erase your account or
+            anonymise records. The deletion log includes your account ID. Earlier requests may
+            also contain the reason entered at the time.
           </p>
         </Card>
       </div>
@@ -459,7 +462,7 @@ export function TermsOfServicePage() {
       <PageHeader
         eyebrow="Legal"
         title="Terms of Service"
-        description="Governing use of REBIRTH OS by individuals, organisations, recovery partners, and buyers."
+        description={`Draft for review · ${CURRENT_TERMS_VERSION} · External legal review pending.`}
       />
       <div className="mx-auto max-w-4xl space-y-6 px-4 py-12 text-sm leading-relaxed text-slate-600 sm:px-6">
         <Card>
@@ -467,6 +470,8 @@ export function TermsOfServicePage() {
           <p className="mt-2">
             Byzantine Nexus NG operates REBIRTH OS as a digital coordination platform. REBIRTH OS
             does not guarantee recovery value, buyer availability, or third-party service outcomes.
+            Creating an account does not approve an organisation or recovery partner, or give
+            permission to deliver equipment to a pilot site.
           </p>
           <h2 className="mt-5 text-base font-semibold text-slate-900">2. Hazardous Equipment</h2>
           <p className="mt-2">

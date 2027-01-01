@@ -92,7 +92,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
       <GuardStatusCard
         tone="amber"
         title="Account Deletion Pending"
-        message="Your account is scheduled for deletion and protected workspace actions are disabled. Contact REBIRTH OS support if you need to restore access."
+        message="Your deletion request is awaiting manual review. Workspace access is disabled. This request does not immediately erase your records."
         actions={
           <Button variant="outline" onClick={() => void signOut()}>
             Sign out

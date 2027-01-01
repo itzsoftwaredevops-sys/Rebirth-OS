@@ -7,7 +7,6 @@ import {
   FieldLabel,
   Input,
   Select,
-  Textarea,
 } from '@/components/ui/primitives';
 import { COUNTRY_CONFIGURATIONS } from '@/config/countries';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -24,7 +23,7 @@ export function SettingsPage() {
   const [locale, setLocale] = useState(profile?.locale ?? 'en-NG');
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
-  const [deletionReason, setDeletionReason] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
   const [requestingDeletion, setRequestingDeletion] = useState(false);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -55,19 +54,23 @@ export function SettingsPage() {
 
   const handleDeletionRequest = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser) return;
+    if (!firebaseUser || !confirmed || requestingDeletion) return;
     setRequestingDeletion(true);
     setFeedback(null);
     try {
-      await requestAccountDeletion(firebaseUser.uid, deletionReason || 'User requested deletion');
-      await refreshSession();
-      setDeletionReason('');
-      setFeedback({
-        tone: 'success',
-        text: 'Account deletion request logged. Anonymized custody audit records are retained per compliance policy.',
-      });
+      await requestAccountDeletion(firebaseUser.uid);
+      setConfirmed(false);
+      setFeedback({ tone: 'success', text: 'Your request is pending review.' });
+      try {
+        await refreshSession();
+      } catch {
+        setFeedback({ tone: 'success', text: 'Request recorded. Reload to see its status.' });
+      }
     } catch {
-      setFeedback({ tone: 'error', text: 'Unable to submit account deletion request.' });
+      setFeedback({
+        tone: 'error',
+        text: 'We could not confirm your request. Check your connection and try again.',
+      });
     } finally {
       setRequestingDeletion(false);
     }
@@ -122,20 +125,21 @@ export function SettingsPage() {
         <Card className="border-rose-200">
           <h2 className="text-base font-semibold text-rose-900">Account Deletion Workflow</h2>
           <p className="mt-1 text-sm text-slate-600">
-            Submitting this request marks your account as <code>DELETION_REQUESTED</code> and logs
-            an audit record in accordance with NDPA 2023.
+            This sends a request for manual review and blocks workspace access. It does not
+            immediately erase your data. The audit record includes your account ID.
           </p>
           <form onSubmit={handleDeletionRequest} className="mt-4 space-y-3">
-            <div>
-              <FieldLabel htmlFor="del-reason">Reason (Optional)</FieldLabel>
-              <Textarea
-                id="del-reason"
-                rows={2}
-                value={deletionReason}
-                onChange={(e) => setDeletionReason(e.target.value)}
+            <label className="flex items-start gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                className="mt-1"
+                required
+                checked={confirmed}
+                onChange={(event) => setConfirmed(event.target.checked)}
               />
-            </div>
-            <Button type="submit" variant="danger" loading={requestingDeletion}>
+              I understand that I will lose workspace access when I submit this request.
+            </label>
+            <Button type="submit" variant="danger" disabled={!confirmed} loading={requestingDeletion}>
               Request Account Deletion
             </Button>
           </form>

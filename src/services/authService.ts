@@ -11,6 +11,8 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
+  runTransaction,
   serverTimestamp,
   updateDoc,
   writeBatch,
@@ -23,7 +25,7 @@ import type {
   LoginInput,
   RegisterAccountInput,
 } from '@/validation/schemas';
-import { buildAuditLogPayload, recordAuditLog } from './auditService';
+import { buildAuditLogPayload } from './auditService';
 
 /**
  * Maps Firebase Auth errors to user-safe messages that do not reveal
@@ -254,19 +256,52 @@ export async function updateUserProfile(
   });
 }
 
-export async function requestAccountDeletion(uid: string, reason: string): Promise<void> {
-  const { db } = getFirebaseServices();
-  // Log audit entry while account is still ACTIVE so Firestore rules permit the append-only write
-  await recordAuditLog({
-    actorUid: uid,
-    organisationId: null,
-    action: 'ACCOUNT_DELETION_REQUESTED',
-    targetCollection: 'users',
-    targetId: uid,
-    metadata: { reason: reason.trim().slice(0, 300) },
-  });
-  await updateDoc(doc(db, 'users', uid), {
-    status: 'DELETION_REQUESTED',
-    updatedAt: new Date().toISOString(),
-  });
+// This requests a manual review. It does not erase the account or its history.
+export async function requestAccountDeletion(uid: string): Promise<void> {
+  const { auth, db } = getFirebaseServices();
+  if (!uid || auth.currentUser?.uid !== uid) {
+    throw new Error('Sign in to the account you want to delete.');
+  }
+
+  const profileRef = doc(db, 'users', uid);
+  const auditRef = doc(collection(db, 'auditLogs'));
+  try {
+    await runTransaction(db, async (transaction) => {
+      const profile = await transaction.get(profileRef);
+      if (!profile.exists() || profile.data().uid !== uid) {
+        throw new Error('Account profile unavailable.');
+      }
+      const status = profile.data().status;
+      // A retry, a second tab or a lost response must not create a second request.
+      if (status === 'DELETION_REQUESTED') return;
+      if (status !== 'ACTIVE') throw new Error('Account is not active.');
+
+      const now = new Date().toISOString();
+      transaction.set(
+        auditRef,
+        buildAuditLogPayload(
+          {
+            actorUid: uid,
+            organisationId: null,
+            action: 'ACCOUNT_DELETION_REQUESTED',
+            targetCollection: 'users',
+            targetId: uid,
+          },
+          now,
+        ),
+      );
+      transaction.update(profileRef, { status: 'DELETION_REQUESTED', updatedAt: now });
+    });
+  } catch (error) {
+    // A competing request can make this client ineligible before its commit.
+    // Only a fresh server read for this same session can confirm the pending state.
+    if (
+      typeof error === 'object' && error !== null && 'code' in error &&
+      error.code === 'permission-denied' && auth.currentUser?.uid === uid
+    ) {
+      const latest = await getDocFromServer(profileRef);
+      if (latest.data()?.uid === uid && latest.data()?.status === 'DELETION_REQUESTED') return;
+    }
+    throw error;
+  }
 }

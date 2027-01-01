@@ -296,14 +296,14 @@ function RegistrationForm() {
               >
                 Terms of Service
               </Link>{' '}
-              <span className="text-xs text-slate-500">(Draft v{CURRENT_TERMS_VERSION})</span> and{' '}
+              <span className="text-xs text-slate-500">({CURRENT_TERMS_VERSION})</span> and{' '}
               <Link
                 to="/privacy"
                 className="font-semibold text-emerald-800 underline decoration-emerald-700/50 underline-offset-2 hover:text-emerald-950"
               >
                 Privacy Policy
               </Link>{' '}
-              <span className="text-xs text-slate-500">(Draft v{CURRENT_PRIVACY_VERSION})</span>.
+              <span className="text-xs text-slate-500">({CURRENT_PRIVACY_VERSION})</span>.
               <span id="rec-policy-versions" className="mt-0.5 block text-xs text-slate-500">
                 Draft versions pending external legal review.
               </span>
@@ -441,14 +441,14 @@ function RegistrationForm() {
             >
               Terms of Service
             </Link>{' '}
-            <span className="text-xs text-slate-500">(Draft v{CURRENT_TERMS_VERSION})</span> and{' '}
+            <span className="text-xs text-slate-500">({CURRENT_TERMS_VERSION})</span> and{' '}
             <Link
               to="/privacy"
               className="font-semibold text-emerald-800 underline decoration-emerald-700/50 underline-offset-2 hover:text-emerald-950"
             >
               Privacy Policy
             </Link>{' '}
-            <span className="text-xs text-slate-500">(Draft v{CURRENT_PRIVACY_VERSION})</span>.
+            <span className="text-xs text-slate-500">({CURRENT_PRIVACY_VERSION})</span>.
             <span id="reg-policy-versions" className="mt-0.5 block text-xs text-slate-500">
               Draft versions pending external legal review.
             </span>
@@ -538,7 +538,7 @@ export function ForgotPasswordPage() {
 
 export function VerifyEmailPage() {
   const { firebaseUser } = useAuth();
-  const [status, setStatus] = useState<string | null>(null);
+  const [status, setStatus] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [sending, setSending] = useState(false);
 
   const handleResend = async () => {
@@ -546,9 +546,9 @@ export function VerifyEmailPage() {
     setStatus(null);
     try {
       await resendVerificationEmail();
-      setStatus('Verification email sent. Check your inbox and spam folder.');
+      setStatus({ tone: 'success', text: 'Verification email requested. Check your inbox and spam folder.' });
     } catch {
-      setStatus('Could not send verification email right now. Please try again shortly.');
+      setStatus({ tone: 'error', text: 'Could not send verification email. Please try again shortly.' });
     } finally {
       setSending(false);
     }
@@ -563,19 +563,21 @@ export function VerifyEmailPage() {
         <p className="text-sm text-slate-600">
           {firebaseUser?.emailVerified
             ? 'Your email address is verified.'
-            : `We sent a verification link to ${firebaseUser?.email ?? 'your email address'}.`}
+            : firebaseUser
+              ? 'Check your inbox and spam folder. If no link arrives, request another below.'
+              : 'Sign in to check your verification status.'}
         </p>
-        {status && <AlertBanner tone="success" message={status} />}
-        {!firebaseUser?.emailVerified && (
+        {status && <AlertBanner tone={status.tone} message={status.text} />}
+        {firebaseUser && !firebaseUser.emailVerified && (
           <Button variant="outline" loading={sending} onClick={handleResend} className="w-full">
             Resend verification email
           </Button>
         )}
         <Link
-          to="/app"
+          to={firebaseUser ? '/app' : '/auth/login'}
           className="inline-flex h-10 w-full items-center justify-center rounded-lg bg-emerald-800 text-sm font-medium text-white hover:bg-emerald-700"
         >
-          Continue to Dashboard
+          {firebaseUser ? 'Continue to Dashboard' : 'Sign in'}
         </Link>
       </div>
     </AuthFrame>

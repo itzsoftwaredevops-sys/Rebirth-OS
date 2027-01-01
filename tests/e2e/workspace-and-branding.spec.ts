@@ -1,3 +1,4 @@
+import { CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } from '../../src/config/policies';
 import { REGISTRATION_PAUSED } from '../../src/config/registration';
 import { test, expect } from '@playwright/test';
 
@@ -130,7 +131,8 @@ test.describe('Local branding & auth regression checks', () => {
     }
     await expect(page.getByRole('link', { name: 'Terms of Service' })).toHaveAttribute('href', '/terms');
     await expect(page.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', '/privacy');
-    await expect(page.getByText(/Draft v2026-12-12-draft-v1/).first()).toBeVisible();
+    await expect(page.getByText(CURRENT_TERMS_VERSION, { exact: false }).first()).toBeVisible();
+    await expect(page.getByText(CURRENT_PRIVACY_VERSION, { exact: false }).first()).toBeVisible();
     const regPw = page.locator('#reg-password');
     const regConfirm = page.locator('#reg-confirm');
     await page.getByRole('button', { name: 'Show password', exact: true }).click();
@@ -152,5 +154,18 @@ test.describe('Local branding & auth regression checks', () => {
     expect(overflow).toBeLessThanOrEqual(1);
     await regConfirm.scrollIntoViewIfNeeded();
     await expect(regConfirm).toBeVisible();
+
+    for (const [path, heading, version] of [
+      ['/privacy', 'Privacy Policy', CURRENT_PRIVACY_VERSION],
+      ['/terms', 'Terms of Service', CURRENT_TERMS_VERSION],
+    ] as const) {
+      await page.goto(`${BASE}${path}`, { waitUntil: 'domcontentloaded' });
+      await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+      await expect(page.getByText(version, { exact: false }).first()).toBeVisible();
+      const noticeOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(noticeOverflow).toBeLessThanOrEqual(1);
+    }
   });
 });
